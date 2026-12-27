@@ -16,6 +16,7 @@
 }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .legend .muted { margin-left: auto; }
+@media (max-width: 1380px) { .legend .muted { display: none; } .legend { right: auto; } }
 .hovertip {
   position: absolute; pointer-events: none; background: var(--ink); color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 6px;
 }
@@ -57,7 +58,8 @@
 .history { display: grid; grid-template-columns: 360px 1fr; min-height: 100%; }
 .history h3 { font-size: 14px; margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; }
 .runs-col { border-right: 1px solid var(--rule); padding: 16px; background: var(--panel); }
-.diff-col { padding: 16px 20px; }
+.diff-col { padding: 16px 20px; min-width: 0; overflow-wrap: anywhere; }
+.diff-table { width: 100%; }
 .runs { list-style: none; margin: 0; padding: 0; position: relative; }
 .runs li { position: relative; padding: 8px 10px 8px 22px; border-radius: 8px; margin-bottom: 4px; }
 .runs li::before { content: ''; position: absolute; left: 8px; top: 14px; width: 8px; height: 8px; border-radius: 50%; background: var(--rule-2); }

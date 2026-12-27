@@ -183,7 +183,18 @@ export class PreviewBackend implements Backend {
   private async load(key: string): Promise<Bundle> {
     const hit = this.cache.get(key)
     if (hit) return hit
-    const buf = await (await fetch(this.base + this.manifest.variants[key])).arrayBuffer()
+    const file = this.manifest.variants[key]
+    const res = await fetch(this.base + file)
+    let buf: ArrayBuffer
+    if (file.endsWith('.json')) {
+      // published preview: {"gz": base64 of the gzip bytes}
+      const bin = atob(((await res.json()) as { gz: string }).gz)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      buf = bytes.buffer
+    } else {
+      buf = await res.arrayBuffer()
+    }
     const b = JSON.parse(await inflate(buf)) as Bundle
     this.cache.set(key, b)
     return b

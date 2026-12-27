@@ -163,10 +163,22 @@ export default function Viewer3D({ bundle, selected, onSelect }: Props) {
       slabObjs.push(mesh)
     }
 
-    const span = Math.max(x1 - x0, y1 - y0, H)
-    camera.position.set(cx + span * 1.35, cy - span * 1.55, H * 0.75 + span * 0.55)
-    controls.target.set(cx, cy, H * 0.42)
-    controls.update()
+    // Frame the whole building (footings to roof) in the window, whatever its shape; refit on resize
+    // until the user moves the camera.
+    const zMin = -Math.max(...footings.map((f) => f.D), 0)
+    const target = new THREE.Vector3(cx, cy, (zMin + H) / 2)
+    const radius = 0.5 * Math.hypot(x1 - x0 + 2, y1 - y0 + 2, H - zMin)
+    const dir = new THREE.Vector3(1.35, -1.55, 0.95).normalize()
+    let userMoved = false
+    controls.addEventListener('start', () => (userMoved = true))
+    const fit = () => {
+      const v = THREE.MathUtils.degToRad(camera.fov) / 2
+      const hz = Math.atan(Math.tan(v) * camera.aspect)
+      const dist = (radius / Math.sin(Math.min(v, hz))) * 1.08
+      camera.position.copy(target).addScaledVector(dir, dist)
+      controls.target.copy(target)
+      controls.update()
+    }
 
     const render = () => renderer.render(scene, camera)
     controls.addEventListener('change', render)
@@ -177,6 +189,7 @@ export default function Viewer3D({ bundle, selected, onSelect }: Props) {
       renderer.domElement.style.height = h + 'px'
       camera.aspect = w / Math.max(h, 1)
       camera.updateProjectionMatrix()
+      if (!userMoved) fit()
       render()
     }
     const ro = new ResizeObserver(resize)

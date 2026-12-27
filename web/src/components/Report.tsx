@@ -1,5 +1,5 @@
 // Renders the engine's summary report (a small Markdown subset: headings, tables, lists, bold).
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
 function inline(s: string): ReactNode[] {
   const out: ReactNode[] = []
@@ -15,7 +15,8 @@ function inline(s: string): ReactNode[] {
   return out
 }
 
-export default function Report({ md, onDownload }: { md: string; onDownload: () => void }) {
+export default function Report({ md, onDownload }: { md: string; onDownload?: () => void }) {
+  const [copied, setCopied] = useState(false)
   const lines = md.split('\n')
   const blocks: ReactNode[] = []
   let i = 0
@@ -47,7 +48,12 @@ export default function Report({ md, onDownload }: { md: string; onDownload: () 
   }
   return (
     <div className="report">
-      <div className="report-tools"><button className="btn" onClick={onDownload}>Download report (.md)</button></div>
+      <div className="report-tools">
+        <button className="btn" onClick={() => navigator.clipboard.writeText(md).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => setCopied(false))}>
+          {copied ? 'Copied' : 'Copy report (Markdown)'}
+        </button>
+        {onDownload && <button className="btn" style={{ marginLeft: 6 }} onClick={onDownload}>Download .md</button>}
+      </div>
       {blocks}
     </div>
   )

@@ -17,7 +17,22 @@ function counts(r: RunRecord) {
   return { fail: s.geotech.fail + s.structure.fail, review: s.geotech.review + s.structure.review, total: s.geotech.total + s.structure.total }
 }
 
-const fmt = (v: unknown) => (v == null ? '—' : typeof v === 'number' ? String(+v.toFixed(3)) : Array.isArray(v) ? v.join(', ') : String(v))
+// Arrays are shown run-length encoded: [3.6, 3.2, 3.2, 3.2] → "3.6, 3.2 ×3"
+const fmt = (v: unknown): string => {
+  if (v == null) return '—'
+  if (typeof v === 'number') return String(+v.toFixed(3))
+  if (Array.isArray(v)) {
+    const out: string[] = []
+    for (let i = 0; i < v.length;) {
+      let j = i
+      while (j + 1 < v.length && v[j + 1] === v[i]) j++
+      out.push(j > i ? `${fmt(v[i])} ×${j - i + 1}` : fmt(v[i]))
+      i = j + 1
+    }
+    return out.join(', ')
+  }
+  return String(v)
+}
 
 export default function History({ backend, runs, current, onOpen, onSigned }: Props) {
   const [a, setA] = useState<string | null>(null)

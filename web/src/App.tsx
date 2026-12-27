@@ -48,6 +48,11 @@ export default function App() {
   const [author, setAuthor] = useState('You')
   const [fatal, setFatal] = useState<string | null>(null)
 
+  useEffect(() => {
+    const hot = (window as unknown as { claude?: { hot?: { snapshot: (f: () => unknown) => void } } }).claude?.hot
+    hot?.snapshot(() => ({ intent, tab }))
+  }, [intent, tab])
+
   const refreshRuns = useCallback(async (b: Backend) => setRuns(await b.runs()), [])
 
   const open = useCallback(async (id: string, b = backend) => {
@@ -185,7 +190,7 @@ export default function App() {
               <>
                 {tab === 'model' && <Viewer3D bundle={b} selected={selected} onSelect={setSelected} />}
                 {tab === 'checks' && <ChecksTable checks={b.checks} selected={selected} onSelect={(el) => setSelected(el)} />}
-                {tab === 'report' && <Report md={b.report_md} onDownload={download} />}
+                {tab === 'report' && <Report md={b.report_md} onDownload={backend.mode === 'live' ? download : undefined} />}
                 {tab === 'history' && current && (
                   <History backend={backend} runs={runs} current={current} onOpen={(id) => open(id)}
                     onSigned={async () => { await open(current.record.id); await refreshRuns(backend) }} />
