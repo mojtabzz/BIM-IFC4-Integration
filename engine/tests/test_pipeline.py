@@ -4,7 +4,7 @@ from pathlib import Path
 
 from aecpipe.pipeline import run
 
-EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "riverside.json"
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "legacy" / "riverside.json"
 
 
 def test_pipeline_end_to_end(tmp_path):

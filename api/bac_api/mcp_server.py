@@ -20,9 +20,11 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from aecpipe.pipeline import execute
+from aecpipe import architecture as arch
+from aecpipe.flow import design
 
 from .bundle import build
+from .carto import Carto, CartoError
 from .diff import diff
 from .store import RunStore
 from .validate import validate
@@ -30,17 +32,21 @@ from .validate import validate
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = Path(os.environ.get("BAC_EXAMPLES", ROOT / "engine" / "examples"))
 store = RunStore(os.environ.get("BAC_DATA", ROOT / "data"))
+carto = Carto.from_env()
 _RANK = {"pass": 0, "review": 1, "fail": 2}
 
 server = MCPServer(
     "building-as-code",
     instructions=(
-        "Design and verify reinforced-concrete buildings to NTC 2018 or the Eurocodes. Start from "
-        "get_example, change the intent, and call run_design; or call propose_change on an existing run "
-        "to make a child run with a few inputs changed. Read results with get_run, query_checks and "
-        "get_element, compare with diff_runs, and export with export_ifc. Every run is stored as a commit "
-        "that people review in the web app. You cannot sign a run: only a licensed engineer can, so say "
-        "what an engineer must review instead of claiming a design is approved."
+        "Design and verify reinforced-concrete buildings to NTC 2018 or the Eurocodes. An intent "
+        "(schema bac.intent/2) has a site (plot boundary, setbacks, seismic data), an architecture "
+        "(footprint, storeys, grid, cores) and a structure (sections, loads, user-sized footings). Start from "
+        "get_example, or find a plot with find_site and set it with apply_site. Then call run_design, or "
+        "propose_change on an existing run to make a child run with a few inputs changed. Read results with "
+        "get_run, query_checks and get_element, compare with diff_runs, and export with export_ifc. Every run "
+        "is stored as a commit that people review in the web app. You cannot sign a run: only a licensed "
+        "engineer can, so say what an engineer must review instead of claiming a design is approved. "
+        "Footings are not verified here: their design actions are for the geotechnical engineer."
     ),
 )
 
@@ -51,8 +57,7 @@ def _short_title(t: str) -> str:
 
 
 def _summary(record: dict, bundle: dict) -> dict[str, Any]:
-    s = bundle["summary"]
-    counts = {k: s["geotech"][k] + s["structure"][k] for k in ("total", "pass", "review", "fail")}
+    counts = bundle["counts"]
     groups: dict[str, dict] = {}
     for c in bundle["checks"]:
         if c["result"] == "pass":
@@ -78,11 +83,15 @@ def _summary(record: dict, bundle: dict) -> dict[str, Any]:
         "highest_verified_utilisation": gov and {"value": round(gov["utilisation"], 3), "check": _short_title(gov["title"]),
                                                  "element": gov["element"], "clause": gov["clause"]},
         "issues": issues[:15],
-        "first_period_s": bundle["modal"]["on_springs"],
+        "first_period_s": bundle["modal"]["T1"],
         "base_shear_kN": {d: round(v["Fb"], 1) for d, v in bundle["seismic"].items()},
         "ground_category": bundle["site"]["ground_category"],
-        "footings_m": {"smallest": min(f["B"] for f in fts), "largest": max(f["B"] for f in fts),
-                       "max_settlement_mm": max(f["settlement_mm"] for f in fts)} if fts else None,
+        "massing": {k: bundle["architecture"]["metrics"].get(k) for k in
+                    ("storeys", "height_m", "footprint_m2", "gfa_m2", "coverage", "far", "outside_grid_m2")},
+        "footings": {"count": len(fts), "sizes_m": sorted({f"{f['B']:g} x {f['L']:g} x {f['t']:g}" for f in fts}),
+                     "max_design_N_kN": max(f["N_design"] for f in fts),
+                     "note": "sized by the user, not verified: actions are in the report for the geotechnical engineer"}
+        if fts else None,
         "signed": store.signature(record["id"]) is not None,
         "can_be_signed": counts["fail"] == 0,
     }
@@ -113,7 +122,10 @@ def _run(intent: dict, parent: str | None, message: str, author: str) -> dict[st
     errors = validate(intent)
     if errors:
         return {"ok": False, "errors": errors}
-    bundle = build(intent, execute(intent))
+    try:
+        bundle = build(intent, design(intent))
+    except ValueError as exc:
+        return {"ok": False, "errors": [str(exc)]}
     record = store.add(intent, bundle, parent, message, author)
     return {"ok": True, **_summary(record, bundle)}
 
@@ -169,7 +181,8 @@ def propose_change(base_run_id: str, changes: dict[str, Any], message: str, auth
     """Make a child run of an existing run with some inputs changed: the agent's pull request.
 
     changes maps dotted paths to new values, for example
-    {"site.seismic.ag_g": 0.25, "building.columns[0].b": 0.6, "building.columns[0].h": 0.6}.
+    {"site.seismic.ag_g": 0.25, "structure.columns[1].b": 0.5, "architecture.storeys[0].height": 4.0}.
+    Lists can be replaced whole, e.g. {"architecture.grid.x": [0, 6, 12, 18, 24]}.
     The result includes the summary of the new run and what changed against the base run.
     """
     _, base_bundle = _get(base_run_id)
@@ -190,10 +203,9 @@ def list_runs(limit: int = 20) -> list[dict[str, Any]]:
     """Recent runs, newest first, with parent, change note, author, counts and whether signed."""
     out = []
     for r in store.list()[: max(1, min(limit, 200))]:
-        s = r["summary"]
+        c = r["counts"]
         out.append({"run_id": r["id"], "parent": r["parent"], "created": r["created"], "message": r["message"],
-                    "author": r["author"], "fail": s["geotech"]["fail"] + s["structure"]["fail"],
-                    "review": s["geotech"]["review"] + s["structure"]["review"], "signed": r["signed"]})
+                    "author": r["author"], "fail": c["fail"], "review": c["review"], "signed": r["signed"]})
     return out
 
 
@@ -230,12 +242,15 @@ def get_element(run_id: str, element_id: str) -> dict[str, Any]:
     f = next((x for x in bundle["model"]["footings"] if x["id"] == element_id), None)
     if not m and not f:
         raise ValueError(f"element {element_id} not in run {run_id}; ids look like C-A1-S1, B-L1-A-12 or F-A1")
-    design = {}
+    detail: dict = {}
     if m:
-        design = (bundle["design"].get("columns" if m["kind"] == "column" else "beams") or {}).get(element_id, {})
+        detail = (bundle["design"].get("columns" if m["kind"] == "column" else "beams") or {}).get(element_id, {})
+    else:
+        detail = {"actions": bundle["reactions"].get(f["grid"], {}),
+                  "note": "sized by the user; not verified by the platform"}
     checks = sorted((c for c in bundle["checks"] if c["element"] == element_id),
                     key=lambda c: (-_RANK[c["result"]], -(c["utilisation"] or 0)))
-    return {"element": m or f, "design": design, "checks": checks}
+    return {"element": m or f, "design": detail, "checks": checks}
 
 
 @server.tool()
@@ -260,6 +275,58 @@ def export_ifc(run_id: str) -> dict[str, Any]:
     counts = {t: len(f.by_type(t)) for t in ("IfcColumn", "IfcBeam", "IfcSlab", "IfcFooting")}
     return {"path": str(path), "bytes": path.stat().st_size, "schema": f.schema_identifier, "elements": counts,
             "note": "Each element has a BaC_Verification property set with the run id and its checks."}
+
+
+@server.tool()
+def find_site(address: str, country: str = "", radius_m: float = 80.0) -> dict[str, Any]:
+    """Geocode an address with CARTO and list the building footprints (Overture Maps) and, if configured,
+    the parcels around it. Polygons are [lon, lat] rings. Pass one to apply_site."""
+    try:
+        hits = carto.geocode(address, country)
+        if not hits:
+            return {"ok": False, "errors": [f"CARTO found no location for {address!r}"]}
+        h = hits[0]
+        out = {"ok": True, "location": h, "other_matches": hits[1:4],
+               "buildings": carto.buildings_near(h["lon"], h["lat"], radius_m)[:25]}
+        if carto.status()["parcels"]:
+            out["parcels"] = carto.parcels_near(h["lon"], h["lat"], min(radius_m, 60))[:10]
+        return out
+    except CartoError as exc:
+        return {"ok": False, "errors": [str(exc)]}
+
+
+@server.tool()
+def apply_site(base_run_id: str, polygon_lonlat: list[list[float]], use_as: str, message: str,
+               source: str = "carto-building", ref: str = "", address: str = "",
+               setback_m: float | None = None, author: str = "agent") -> dict[str, Any]:
+    """Set a new site on a run's intent and run it as a child run.
+
+    use_as "plot": the polygon becomes the plot boundary; the building keeps its footprint, grid and cores
+    and is centred in the buildable area, aligned with the plot.
+    use_as "footprint": the polygon (an existing building outline) becomes the project footprint, with a
+    grid fitted to it; the plot is the same outline, without setbacks.
+    source: carto-building, carto-parcel, drawn or upload."""
+    _, base = _get(base_run_id)
+    P = json.loads(json.dumps(base["intent"]))
+    if use_as not in ("plot", "footprint") or len(polygon_lonlat) < 3:
+        return {"ok": False, "errors": ["use_as is plot or footprint, and the polygon needs 3+ points"]}
+    lon0 = sum(p[0] for p in polygon_lonlat) / len(polygon_lonlat)
+    lat0 = sum(p[1] for p in polygon_lonlat) / len(polygon_lonlat)
+    enu = arch.lonlat_to_enu(polygon_lonlat, lon0, lat0)
+    S, A = P["site"], P["architecture"]
+    S.update({"origin": {"lon": round(lon0, 7), "lat": round(lat0, 7)}, "boundary": enu,
+              "source": {"kind": source, "ref": ref}, "context": []})
+    if address:
+        S["address"] = address
+    if use_as == "footprint":
+        S["setbacks"] = {"default": 0.0, "edges": {}}
+        frame, fp = arch.outline_to_footprint(enu)
+        A.update({"frame": frame, "footprint": fp, "grid": arch.auto_grid(fp), "cores": []})
+    else:
+        if setback_m is not None:
+            S["setbacks"] = {"default": float(setback_m), "edges": {}}
+        A["frame"] = arch.place_on_site(P, enu)
+    return _run(P, base_run_id, message, author)
 
 
 def main():

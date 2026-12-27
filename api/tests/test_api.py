@@ -35,23 +35,30 @@ def test_example_is_valid(intent):
 
 def test_validation_messages(intent):
     bad = copy.deepcopy(intent)
-    bad["building"]["storey_heights"] = [3.2] * 7
-    bad["building"]["grid_x"] = [0, 6, 4]
+    bad["architecture"]["storeys"] = bad["architecture"]["storeys"] + [{"name": "Level 6", "height": 3.2}]
+    bad["architecture"]["grid"]["x"] = [0, 6, 4, 18]
+    bad["architecture"]["footprint"] = [[0, 0], [10, 10], [10, 0], [0, 10]]
+    bad["site"]["ground_category"] = "Z"
     errs = validate(bad)
     assert any("no column size for storey 7" in e for e in errs)
     assert any("grid lines must increase" in e for e in errs)
+    assert any("crosses itself" in e for e in errs)
+    assert any("ground_category" in e for e in errs)
+    assert validate({"project": {}}) and "bac.intent/2" in validate({"project": {}})[0]
     r = client.post("/api/runs", json={"intent": bad})
     assert r.status_code == 422
 
 
 def test_run_bundle(first_run, intent):
     b = first_run["bundle"]
-    assert b["schema"] == "bac.run/1"
-    assert len(b["checks"]) == b["summary"]["geotech"]["total"] + b["summary"]["structure"]["total"]
-    nm = len(intent["building"]["storey_heights"])
-    ncol = len(intent["building"]["grid_x"]) * len(intent["building"]["grid_y"]) * nm
-    assert sum(1 for m in b["model"]["members"] if m["kind"] == "column") == ncol
-    assert len(b["model"]["footings"]) == len(intent["building"]["grid_x"]) * len(intent["building"]["grid_y"])
+    assert b["schema"] == "bac.run/2"
+    assert len(b["checks"]) == b["counts"]["total"]
+    A = intent["architecture"]
+    nodes = len(A["grid"]["x"]) * len(A["grid"]["y"])
+    assert sum(1 for m in b["model"]["members"] if m["kind"] == "column") == nodes * len(A["storeys"])
+    assert len(b["model"]["footings"]) == nodes and set(b["reactions"]) == {f["grid"] for f in b["model"]["footings"]}
+    assert b["architecture"]["metrics"]["gfa_m2"] == 1188.0 and b["site"]["buildable"]
+    assert any(c["rule"] == "ARCH-SETBACK" for c in b["checks"])
     assert any(m["util"] for m in b["model"]["members"])
     assert store.verify(first_run["record"]["id"])
 
@@ -105,3 +112,9 @@ def test_ifc_export(first_run):
     col = f.by_type("IfcColumn")[0]
     ver = ue.get_psets(col)["BaC_Verification"]
     assert ver["RunId"] == rid and ver["BundleHash"] == first_run["record"]["bundle_hash"]
+
+
+def test_carto_endpoints_need_configuration():
+    assert client.get("/api/site/config").json()["carto"]["configured"] is False
+    r = client.get("/api/site/geocode", params={"address": "Via Rizzoli 1, Bologna"})
+    assert r.status_code == 503 and "CARTO_API_TOKEN" in r.json()["detail"]["errors"][0]

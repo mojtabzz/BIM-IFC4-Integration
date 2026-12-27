@@ -48,17 +48,19 @@ def diff(a: dict, b: dict) -> dict:
 
     fa = {f["id"]: f for f in a["model"]["footings"]}
     fb = {f["id"]: f for f in b["model"]["footings"]}
-    footings = [{"id": k, "before": f"{fa[k]['B']:.2f} × {fa[k]['L']:.2f}", "after": f"{fb[k]['B']:.2f} × {fb[k]['L']:.2f}",
-                 "settlement_before": fa[k]["settlement_mm"], "settlement_after": fb[k]["settlement_mm"]}
+    def size(f):
+        return f"{f['B']:.2f} × {f['L']:.2f} × {f['t']:.2f}"
+
+    footings = [{"id": k, "before": size(fa[k]), "after": size(fb[k]),
+                 "N_before": fa[k].get("N_design"), "N_after": fb[k].get("N_design")}
                 for k in sorted(set(fa) & set(fb))
-                if (fa[k]["B"], fa[k]["L"]) != (fb[k]["B"], fb[k]["L"])]
+                if size(fa[k]) != size(fb[k]) or abs((fa[k].get("N_design") or 0) - (fb[k].get("N_design") or 0)) >= 25]
 
     def counts(bd):
-        s = bd["summary"]
-        return {k: s["geotech"][k] + s["structure"][k] for k in ("total", "pass", "review", "fail")}
+        return dict(bd["counts"])
 
     def periods(bd):
-        return bd["modal"]["on_springs"]
+        return bd["modal"]["T1"]
 
     return {
         "intent": intent_changes(a["intent"], b["intent"]),

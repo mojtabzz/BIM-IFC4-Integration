@@ -17,17 +17,19 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from aecpipe.pipeline import execute
+from aecpipe.flow import design
 
 from . import __version__
 from .bundle import build
+from .carto import Carto, CartoError
 from .diff import diff
 from .store import RunStore
-from .validate import APPROACHES, CODES, validate
+from .validate import CODES, GROUND, TOPOGRAPHY, validate
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = Path(os.environ.get("BAC_EXAMPLES", ROOT / "engine" / "examples"))
 store = RunStore(os.environ.get("BAC_DATA", ROOT / "data"))
+carto = Carto.from_env()
 
 app = FastAPI(title="Building-as-Code API", version=__version__)
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("BAC_CORS", "http://localhost:5173").split(","),
@@ -59,7 +61,40 @@ def health():
 
 @app.get("/api/options")
 def options():
-    return {"codes": CODES, "approaches": APPROACHES}
+    from aecpipe.architecture import USES
+
+    return {"codes": CODES, "ground_categories": GROUND, "topography": TOPOGRAPHY, "uses": list(USES)}
+
+
+# ------------------------------------------------------------------ GIS: CARTO
+def _carto(fn, *a, **k):
+    try:
+        return fn(*a, **k)
+    except CartoError as exc:
+        raise HTTPException(503 if not carto.configured else 502, {"errors": [str(exc)]})
+
+
+@app.get("/api/site/config")
+def site_config():
+    """Which site sources this server offers. CARTO needs CARTO_API_BASE_URL and CARTO_API_TOKEN."""
+    return {"carto": carto.status()}
+
+
+@app.get("/api/site/geocode")
+def site_geocode(address: str, country: str = ""):
+    return _carto(carto.geocode, address, country)
+
+
+@app.get("/api/site/buildings")
+def site_buildings(lon: float, lat: float, radius: float = 80.0):
+    """Existing building footprints around a point (Overture Maps through CARTO), nearest first."""
+    return _carto(carto.buildings_near, lon, lat, radius)
+
+
+@app.get("/api/site/parcels")
+def site_parcels(lon: float, lat: float, radius: float = 40.0):
+    """Parcels around a point from the parcel table configured on the CARTO connection."""
+    return _carto(carto.parcels_near, lon, lat, radius)
 
 
 @app.get("/api/examples")
@@ -90,7 +125,7 @@ def create_run(body: RunIn):
     if errors:
         raise HTTPException(422, {"errors": errors})
     try:
-        out = execute(body.intent)
+        out = design(body.intent)
     except Exception as exc:  # engine errors become readable 422s, not 500s
         raise HTTPException(422, {"errors": [f"engine: {type(exc).__name__}: {exc}"]})
     bundle = build(body.intent, out)

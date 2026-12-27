@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "AI-orchestrated building design pipeline: geotechnical verifications (EC7/NTC 2018), structural analysis (OpenSeesPy/ETABS) and EC2 design, Revit build spec"
 license = "Apache-2.0"
 requires-python = ">=3.10"
-dependencies = ["openseespy>=3.5", "numpy"]
+dependencies = ["openseespy>=3.5", "numpy", "shapely>=2"]
 
 [project.optional-dependencies]
 etabs = ["comtypes"]

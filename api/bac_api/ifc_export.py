@@ -91,7 +91,7 @@ class _Writer:
         props = {"RunId": r.get("id", ""), "ParentRunId": r.get("parent") or "", "Message": r.get("message", ""),
                  "Author": r.get("author", ""), "Created": r.get("created", ""), "IntentHash": r.get("intent_hash", ""),
                  "BundleHash": r.get("bundle_hash", ""), "Code": P["project"]["code"],
-                 "GeotechnicalApproach": P["geotech"]["approach"], "Exporter": f"Building-as-Code {__version__}"}
+                 "GroundCategory": P["site"].get("ground_category", "C"), "Exporter": f"Building-as-Code {__version__}"}
         if self.sig:
             props.update({"SignedBy": self.sig["engineer"], "Registration": self.sig["registration"],
                           "SignedAt": self.sig["signed_at"], "Seal": self.sig["seal"]})
@@ -144,7 +144,7 @@ class _Writer:
     # ---------------------------------------------------------------- elements
     def members(self):
         P = self.b["intent"]
-        grade, rebar = P["building"].get("concrete", "C30/37"), P["building"].get("rebar", "B450C")
+        grade, rebar = P["structure"].get("concrete", "C30/37"), P["structure"].get("rebar", "B450C")
         design = self.b.get("design", {})
         for m in self.b["model"]["members"]:
             a, c = np.array(m["p1"], float), np.array(m["p2"], float)
@@ -173,7 +173,7 @@ class _Writer:
                               ("Qto_BeamBaseQuantities", qto_props))
 
     def slabs(self):
-        grade = self.b["intent"]["building"].get("concrete", "C30/37")
+        grade = self.b["intent"]["structure"].get("concrete", "C30/37")
         for s in self.b["model"]["slabs"]:
             w, l = s["x1"] - s["x0"], s["y1"] - s["y0"]
             prof = self._profile(f"Slab {w:.2f}x{l:.2f}", w, l)
@@ -186,15 +186,17 @@ class _Writer:
 
     def footings(self):
         P = self.b["intent"]
-        grade = P.get("materials", {}).get("foundation_concrete") or P["building"].get("concrete", "C25/30")
+        grade = (P["structure"].get("footings") or {}).get("concrete", "C25/30")
         for ft in self.b["model"]["footings"]:
             prof = self._profile(f"Pad {ft['B']:.2f}x{ft['L']:.2f}", ft["B"], ft["L"])
             self._element("IfcFooting", "PAD_FOOTING", ft["id"], prof, ft["t"],
                           _matrix((ft["x"], ft["y"], -ft["D"]), (1, 0, 0), (0, 0, 1)), self.storeys[0], grade,
                           {"Pset_FootingCommon": {"Reference": f"{ft['B']:.2f} x {ft['L']:.2f} x {ft['t']:.2f} m", "LoadBearing": True},
                            "Pset_ConcreteElementGeneral": {"StrengthClass": grade},
-                           "BaC_Foundation": {"FoundingDepth": ft["D"], "SettlementMm": ft["settlement_mm"],
-                                              "BearingPressureKPa": ft["q_char"]},
+                           "BaC_Foundation": {"FoundingDepth": ft["D"], "DesignAxialLoadKN": ft.get("N_design"),
+                                              "DesignPressureKPa": ft.get("q_design_kPa"),
+                                              "VerifiedByPlatform": False,
+                                              "Note": "Sized by the user; verify with the geotechnical engineer"},
                            "BaC_Verification": self._verification(ft["id"])},
                           ("Qto_FootingBaseQuantities", {"Length": ft["L"], "Width": ft["B"], "Height": ft["t"],
                                                           "GrossVolume": ft["B"] * ft["L"] * ft["t"]}))

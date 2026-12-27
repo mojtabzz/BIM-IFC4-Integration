@@ -166,6 +166,22 @@ def generate(spec: dict) -> BuildingModel:
                    spec["beams"]["b"], spec["beams"]["h"], conc)
     m.sections[bsec.name] = bsec
 
+    # Active bays: by default the full grid. A footprint that is not a rectangle (L, U, T shapes) passes
+    # the bays it covers; columns stand at their corners, beams run along their edges, and an edge with a
+    # bay on one side only is on the perimeter (facade load).
+    nbx, nby = len(gx) - 1, len(gy) - 1
+    bays = {tuple(b) for b in spec.get("bays") or [(ix, iy) for ix in range(nbx) for iy in range(nby)]}
+    if not bays or any(not (0 <= ix < nbx and 0 <= iy < nby) for ix, iy in bays):
+        raise ValueError("bays must be (ix, iy) pairs inside the grid")
+    active = {(ix + dx, iy + dy) for ix, iy in bays for dx in (0, 1) for dy in (0, 1)}
+    edge_x: dict[tuple, int] = {}      # (ix, iy): span ix→ix+1 along grid line iy
+    edge_y: dict[tuple, int] = {}      # (ix, iy): span iy→iy+1 along grid line ix
+    for ix, iy in bays:
+        for k in ((ix, iy), (ix, iy + 1)):
+            edge_x[k] = edge_x.get(k, 0) + 1
+        for k in ((ix, iy), (ix + 1, iy)):
+            edge_y[k] = edge_y.get(k, 0) + 1
+
     # columns
     for s in range(1, len(heights) + 1):
         z0, z1 = m.levels[s - 1][1], m.levels[s][1]
@@ -173,9 +189,11 @@ def generate(spec: dict) -> BuildingModel:
         m.sections[sec.name] = sec
         for ix, x in enumerate(gx):
             for iy, y in enumerate(gy):
+                if (ix, iy) not in active:
+                    continue
                 g = f"{ny[iy]}{nx[ix]}"
-                mem = Member(f"C-{g}-S{s}", "column", s, sec, (x, y, z0), (x, y, z1), grid=g,
-                             perimeter=ix in (0, len(gx) - 1) or iy in (0, len(gy) - 1))
+                around = sum((ix - dx, iy - dy) in bays for dx in (0, 1) for dy in (0, 1))
+                mem = Member(f"C-{g}-S{s}", "column", s, sec, (x, y, z0), (x, y, z1), grid=g, perimeter=around < 4)
                 i, j = m.node(x, y, z0), m.node(x, y, z1)
                 mem.nodes = [i, j]
                 m.element(i, j, mem)
@@ -200,17 +218,20 @@ def generate(spec: dict) -> BuildingModel:
             lvl_nodes.update(mem.nodes)
             m.members[label] = mem
         for iy, y in enumerate(gy):
-            for ix in range(len(gx) - 1):
-                beam((gx[ix], y, zl), (gx[ix + 1], y, zl), f"B-L{lev}-{ny[iy]}-{nx[ix]}{nx[ix+1]}",
-                     iy in (0, len(gy) - 1))
+            for ix in range(nbx):
+                if (ix, iy) in edge_x:
+                    beam((gx[ix], y, zl), (gx[ix + 1], y, zl), f"B-L{lev}-{ny[iy]}-{nx[ix]}{nx[ix+1]}",
+                         edge_x[(ix, iy)] == 1)
         for ix, x in enumerate(gx):
-            for iy in range(len(gy) - 1):
-                beam((x, gy[iy], zl), (x, gy[iy + 1], zl), f"B-L{lev}-{nx[ix]}-{ny[iy]}{ny[iy+1]}",
-                     ix in (0, len(gx) - 1))
+            for iy in range(nby):
+                if (ix, iy) in edge_y:
+                    beam((x, gy[iy], zl), (x, gy[iy + 1], zl), f"B-L{lev}-{nx[ix]}-{ny[iy]}{ny[iy+1]}",
+                         edge_y[(ix, iy)] == 1)
         m.level_nodes[lev] = sorted(lvl_nodes)
-        for ix in range(len(gx) - 1):
-            for iy in range(len(gy) - 1):
-                m.panels.append(Panel(f"P-L{lev}-{ny[iy]}{nx[ix]}", lev, gx[ix], gx[ix + 1], gy[iy], gy[iy + 1]))
+        for ix in range(nbx):
+            for iy in range(nby):
+                if (ix, iy) in bays:
+                    m.panels.append(Panel(f"P-L{lev}-{ny[iy]}{nx[ix]}", lev, gx[ix], gx[ix + 1], gy[iy], gy[iy + 1]))
     _assign_loads(m, spec, nx, ny)
     return m
 

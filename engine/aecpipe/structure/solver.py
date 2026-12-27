@@ -143,25 +143,71 @@ def run_cases(m: BuildingModel, cases: list[str], springs=None) -> dict:
 
 
 def modal(m: BuildingModel, mass_factors: dict, n_modes: int = 6, springs=None) -> dict:
-    W = build(m, springs, mass_factors)
+    """Modes of the frame with rigid diaphragms. The masses sit only on the diaphragm masters (ux, uy, rz),
+    so the problem condenses exactly to 3 DOF per level: the flexibility at the masters comes from one
+    unit load per DOF on a single factorisation, then K = F⁻¹ and K φ = ω² M φ is solved with numpy.
+    This is the same result as an eigen solve on the full model, and stays fast for large footprints."""
+    import numpy as np
+
     nlev = len(m.levels) - 1
-    try:
-        lam = ops.eigen(n_modes)
-        if not lam or min(lam) <= 0:
-            raise RuntimeError
-    except Exception:
-        lam = ops.eigen("-fullGenLapack", n_modes)
+    W = build(m, springs, mass_factors)
     x0, x1, y0, y1 = m.plan
-    R = 0.5 * math.hypot(x1 - x0, y1 - y0)
-    modes = []
-    for k, l in enumerate(lam, 1):
-        T = 2 * math.pi / math.sqrt(l)
-        v = ops.nodeEigenvector(_master_id(m, nlev), k)
-        ux, uy, rz = abs(v[0]), abs(v[1]), abs(v[5]) * R
-        d = max((ux, "X"), (uy, "Y"), (rz, "RZ"))[1]
-        modes.append({"mode": k, "T": round(T, 4), "dominant": d})
+    mass = []
+    for lev in range(1, nlev + 1):
+        ms = W[lev] / G
+        mass += [ms, ms, ms * ((x1 - x0) ** 2 + (y1 - y0) ** 2) / 12]
+    nd = 3 * nlev
+    comp = (1, 2, 6)                                  # ux, uy, rz at each master
+    ops.timeSeries("Constant", 1)
+    ops.system("UmfPack")
+    ops.numberer("RCM")
+    ops.constraints("Transformation")
+    ops.integrator("LoadControl", 1.0)
+    ops.algorithm("Linear", "-factorOnce")
+    ops.analysis("Static")
+    F = np.zeros((nd, nd))
+    for jd in range(nd):
+        lev, c = divmod(jd, 3)
+        vec = [0.0] * 6
+        vec[comp[c] - 1] = 1.0
+        ops.pattern("Plain", 10 + jd, 1)
+        ops.load(_master_id(m, lev + 1), *vec)
+        if ops.analyze(1) != 0:
+            raise RuntimeError("OpenSees unit-load analysis failed")
+        for idof in range(nd):
+            lv, ci = divmod(idof, 3)
+            F[idof, jd] = ops.nodeDisp(_master_id(m, lv + 1), comp[ci])
+        ops.remove("loadPattern", 10 + jd)
     ops.wipe()
-    T1 = {d: next((md["T"] for md in modes if md["dominant"] == d), None) for d in ("X", "Y")}
+    K = np.linalg.inv(F)
+    K = (K + K.T) / 2
+    Mi = 1.0 / np.sqrt(np.array(mass))
+    w2, V = np.linalg.eigh(Mi[:, None] * K * Mi[None, :])
+    phi = Mi[:, None] * V
+    Mv = np.array(mass)
+    total = {d: float(Mv[i::3].sum()) for d, i in (("X", 0), ("Y", 1))}
+    modes = []
+    for k in range(nd):
+        T = 2 * math.pi / math.sqrt(w2[k])
+        f = phi[:, k]
+        gen = float(f @ (Mv * f))
+        meff = {}
+        for d, i in (("X", 0), ("Y", 1), ("RZ", 2)):
+            r = np.zeros(nd)
+            r[i::3] = 1.0
+            L = float(f @ (Mv * r))
+            meff[d] = L * L / gen
+        ratio = {d: round(meff[d] / total[d], 3) for d in ("X", "Y")}
+        rz = meff["RZ"] / float(Mv[2::3].sum())
+        d = max((ratio["X"], "X"), (ratio["Y"], "Y"), (rz, "RZ"))[1]
+        modes.append({"mode": k + 1, "T": round(T, 4), "dominant": d, "mass_ratio": ratio})
+    # first mode in each direction: the longest-period mode with the largest effective mass there
+    # (robust when X and Y are coupled, e.g. a square plan)
+    T1 = {}
+    for d in ("X", "Y"):
+        best = max(modes, key=lambda md: md["mass_ratio"][d])
+        T1[d] = best["T"]
+    modes = modes[:max(n_modes, 6)]
     return {"modes": modes, "T1": T1, "level_weights": [round(w, 1) for w in W[1:]], "W_total": round(sum(W), 1)}
 
 

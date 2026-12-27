@@ -46,14 +46,27 @@ async def _session_flow():
             assert el["element"]["kind"] == "column" and el["checks"]
 
             bad = _data(await s.call_tool("propose_change", {
-                "base_run_id": base["run_id"], "changes": {"building.storey_heights": [3.2] * 7}, "message": "x"}))
+                "base_run_id": base["run_id"],
+                "changes": {"architecture.storeys": intent["architecture"]["storeys"] + [{"name": "L6", "height": 3.2}]},
+                "message": "x"}))
             assert not bad["ok"] and any("storey 7" in e for e in bad["errors"])
+
+            plot = [[11.33580, 44.50440], [11.33660, 44.50440], [11.33665, 44.50500], [11.33575, 44.50505]]
+            moved = _data(await s.call_tool("apply_site", {
+                "base_run_id": base["run_id"], "polygon_lonlat": plot, "use_as": "plot", "source": "drawn",
+                "message": "Same building on a larger plot", "setback_m": 4.0}))
+            assert moved["ok"] and moved["counts"]["fail"] == 0, moved
+            own = _data(await s.call_tool("apply_site", {
+                "base_run_id": base["run_id"], "polygon_lonlat": plot, "use_as": "footprint",
+                "source": "carto-building", "ref": "overture:test", "message": "Rebuild on the existing outline"}))
+            assert own["ok"] and own["massing"]["footprint_m2"] > 3000
+            assert not _data(await s.call_tool("find_site", {"address": "Via Rizzoli 1, Bologna"}))["ok"]
 
             ifc = _data(await s.call_tool("export_ifc", {"run_id": base["run_id"]}))
             assert ifc["schema"].startswith("IFC4X3") and ifc["elements"]["IfcColumn"] == 72
 
             runs = _data(await s.call_tool("list_runs", {}))
-            assert [r["author"] for r in runs][:2] == ["agent", "agent"]
+            assert [r["author"] for r in runs][:4] == ["agent"] * 4
 
 
 def test_mcp_over_stdio():

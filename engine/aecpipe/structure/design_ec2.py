@@ -9,6 +9,8 @@ Units inside: N, mm, MPa. Inputs: kN, kNm, m.
 """
 from __future__ import annotations
 
+from functools import lru_cache
+
 import math
 
 from ..checks import Check, ratio_check
@@ -155,9 +157,13 @@ def design_beam(label, env, b, h, L, conc, steel, stage="S4") -> tuple[list[Chec
 # ------------------------------------------------------------------ columns
 def nm_curve(b, h, As_tot, conc, steel, n=60):
     """Uniaxial N–M interaction (depth h in the bending direction), bars on the perimeter
-    modelled as three layers 37.5 % / 25 % / 37.5 %. Returns list of (N kN, M kNm), N compression +."""
-    fcd = conc.design["fcd"]
-    fyd = steel.design["fyd"]
+    modelled as three layers 37.5 % / 25 % / 37.5 %. Returns list of (N kN, M kNm), N compression +.
+    Cached: every load combination of a column asks for the same curve."""
+    return _nm_curve(round(b, 4), round(h, 4), round(As_tot, 2), conc.design["fcd"], steel.design["fyd"], n)
+
+
+@lru_cache(maxsize=4096)
+def _nm_curve(b, h, As_tot, fcd, fyd, n):
     Es = 200000.0
     ecu = 0.0035
     bm, hm = b * 1000, h * 1000

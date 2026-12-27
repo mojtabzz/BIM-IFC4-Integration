@@ -93,5 +93,5 @@ def analyse(spec: dict, site: dict, code: str = "NTC2018", springs: dict | None 
             r = results[cs.name]["react"][g]
             foot[g][cs.name] = FootingActions(V=r[2], Hx=-r[0], Hy=-r[1], Mx=-r[3], My=-r[4])
     return {"model": m, "modal": md, "spectrum": sp, "seismic": info, "e_cases": e_cases, "results": results,
-            "combinations": [n for n, *_ in combos], "checks": checks, "design": design,
+            "combinations": [n for n, *_ in combos], "combos": combos, "checks": checks, "design": design,
             "footing_actions": foot, "q": q}

@@ -37,7 +37,7 @@ class RunStore:
         rid = sha256({"intent": intent_hash, "bundle": bundle_hash, "parent": parent, "created": created})[:10]
         record = {"id": rid, "parent": parent, "created": created, "message": message or "Run",
                   "author": author or "unknown", "intent_hash": intent_hash, "bundle_hash": bundle_hash,
-                  "project": intent.get("project", {}).get("name", ""), "summary": bundle["summary"]}
+                  "project": intent.get("project", {}).get("name", ""), "summary": bundle["summary"], "counts": bundle["counts"]}
         with self._lock:
             (self.root / "bundles" / f"{rid}.json").write_text(json.dumps(bundle, ensure_ascii=False), encoding="utf-8")
             (self.root / "runs" / f"{rid}.json").write_text(json.dumps(record, ensure_ascii=False, indent=1),
