@@ -65,5 +65,10 @@ python preview/pack.py                     # copies the variants into web/dist-p
 
 ## Licence
 
-Not chosen yet; see the open decisions in the project audit. Until a licence file is added, all
-rights are reserved by the author.
+| Part | Licence | Why |
+| --- | --- | --- |
+| `engine/`, `preview/`, rule packs | [Apache-2.0](LICENSE) | Permissive with a patent grant, so firms and tools can embed the engine |
+| `api/`, `web/` | [AGPL-3.0-or-later](api/LICENSE) | Anyone who runs a modified copy of the platform as a service must publish their changes |
+
+Apache-2.0 code can be used inside the AGPL server; the reverse is not allowed. Certified rule
+packs and validation dossiers are not part of this repository.
