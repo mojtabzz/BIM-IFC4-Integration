@@ -60,12 +60,18 @@ jobs:
           $formats | ConvertTo-Json -Depth 5
           Invoke-WebRequest "http://127.0.0.1:8000/api/runs/$($r.record.id)/export/ifc" -OutFile sample.ifc
           if ((Get-Item sample.ifc).Length -lt 10000) { throw 'IFC too small' }
+          Invoke-WebRequest "http://127.0.0.1:8000/api/runs/$($r.record.id)/export/all" -OutFile sample-all.zip
+          Expand-Archive sample-all.zip -DestinationPath sample-all
+          Get-ChildItem sample-all | Select-Object Name, Length | Format-Table
           Stop-Process $p
-      - name: Tests (no cairo or assimp on this machine)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-sample-exports
+          path: sample-all
+      - name: Tests
         run: |
           .venv\Scripts\python.exe -m pip install -q pytest httpx pypdf
           .venv\Scripts\python.exe -m pytest -q engine/tests api/tests
-        continue-on-error: true
 
   revit-addin:
     runs-on: windows-latest

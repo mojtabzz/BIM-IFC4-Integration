@@ -129,3 +129,13 @@ def test_carto_endpoints_need_configuration():
     assert cfg["carto"]["configured"] is False and cfg["osm"]["configured"] is True
     r = client.get("/api/site/geocode", params={"address": "Via Rizzoli 1, Bologna", "source": "carto"})
     assert r.status_code == 503 and "CARTO_API_TOKEN" in r.json()["detail"]["errors"][0]
+
+
+def test_exports_without_cairo_skip_pdf_and_png(monkeypatch):
+    from bac_api.exports import availability, drawings
+
+    def missing():
+        raise ImportError("no cairo")
+    monkeypatch.setattr(drawings, "cairo_lib", missing)
+    av = availability()
+    assert not av["pdf"]["available"] and not av["png"]["available"] and av["dxf"]["available"]

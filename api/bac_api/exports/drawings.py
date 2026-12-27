@@ -439,7 +439,7 @@ def _cairo_sheet(ctx, G: RunGeometry, sh: Sheet, n: int, total: int, scale_px: f
 
     for p in sorted(sh.view.prims, key=lambda q: 0 if q.kind == "hatch" else 1):
         if p.kind == "hatch":
-            import cairocffi as cairo
+            cairo = cairo_lib()
 
             ctx.new_path()
             for ring in [p.pts, *p.holes]:
@@ -490,8 +490,18 @@ def _cairo_sheet(ctx, G: RunGeometry, sh: Sheet, n: int, total: int, scale_px: f
     _cairo_text(ctx, mm(bx + L * k / 2, by + 3), f"{L} m", 2.2 * scale_px, "mc", 0, 0.0)
 
 
+def cairo_lib():
+    """cairocffi where the system has libcairo (Linux, macOS), else pycairo, whose Windows wheel contains cairo.
+    Both offer the calls used here. ImportError when neither loads."""
+    try:
+        import cairocffi as cairo
+    except (ImportError, OSError):
+        import cairo
+    return cairo
+
+
 def _cairo_text(ctx, at, s, size, anchor, rotation, grey, bold=False):
-    import cairocffi as cairo
+    cairo = cairo_lib()
 
     ctx.save()
     ctx.select_font_face("DejaVu Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
@@ -509,7 +519,7 @@ def _cairo_text(ctx, at, s, size, anchor, rotation, grey, bold=False):
 
 
 def to_pdf(G: RunGeometry) -> bytes:
-    import cairocffi as cairo
+    cairo = cairo_lib()
 
     pt = 72 / 25.4
     buf = io.BytesIO()
@@ -526,7 +536,7 @@ def to_pdf(G: RunGeometry) -> bytes:
 
 
 def to_png_zip(G: RunGeometry, dpi: int = 150) -> bytes:
-    import cairocffi as cairo
+    cairo = cairo_lib()
 
     px = dpi / 25.4
     out = io.BytesIO()

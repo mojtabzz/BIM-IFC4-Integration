@@ -75,12 +75,17 @@ FORMATS: dict[str, dict] = {
 
 
 def availability() -> dict[str, dict]:
-    from .drawings import DWG_HELP, dwg_converter
+    from .drawings import DWG_HELP, cairo_lib, dwg_converter
     from .meshes import assimp
 
     out = {k: {"available": True, "note": ""} for k in FORMATS}
     if not dwg_converter():
         out["dwg"] = {"available": False, "note": DWG_HELP}
+    try:
+        cairo_lib()
+    except ImportError:
+        for k in ("pdf", "png"):
+            out[k] = {"available": False, "note": "needs the cairo library on the server (pip install pycairo)"}
     if not assimp():
         for k in ("fbx", "3ds"):
             out[k] = {"available": False, "note": "needs Assimp on the server (apt install assimp-utils)"}
