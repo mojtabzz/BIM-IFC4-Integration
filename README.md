@@ -4,24 +4,26 @@ An open BIM platform where the brief is the source code, each discipline is a co
 model is a build output, and every change is a run that the engines verify and a licensed
 engineer signs.
 
-This repository holds the first working slice: the **aecpipe** engine (geotechnics, structural
-FEA, Eurocode / NTC 2018 checks), an **API** that stores every run as a commit, an **MCP server**
-so AI clients can run and change designs, **IFC 4.3 export** with the checks on every element, and
-a **web app** to edit the brief, look at the building in 3D, filter the checks, compare runs and
-sign one off.
+The pipeline today: **GIS** (the plot and its rules, from CARTO or drawn) → **Architecture**
+(a browser editor for the massing, storeys, grid and cores) → **Structural** (the frame generated
+from the architecture, analysed and checked to NTC 2018 / Eurocodes) → **exports** to IFC 4.3, BCF,
+Revit, DWG/DXF, PDF, glTF/OBJ/FBX/3DS and schedules. MEP and rendering come later.
 
 > Status: early prototype. Results are for review by the engineers of record and are not a
-> substitute for professional design. Architecture and MEP compilers are not built yet.
+> substitute for professional design. The platform does no geotechnical analysis: footings are
+> sized by you and verified by your geotechnical engineer, with the actions the run reports.
 
 ## What works today
 
 | Part | What it does |
 | --- | --- |
-| `engine/` | Site category, liquefaction screening, isolated footings (EC7 DA1/2/3, NTC 2018, ASD), settlement and consolidation, 3D RC frame in OpenSeesPy with dynamic soil springs, modal and lateral-force seismic analysis, EC2/EC8 member checks, Revit and PLAXIS outputs |
-| `api/` | `POST /api/runs` validates the intent and runs the engine; each run has a parent, an intent hash and a bundle hash; `GET /api/diff` compares two runs; `POST /api/runs/{id}/sign` refuses failing checks and review items without a note; `GET /api/runs/{id}/model.ifc` exports IFC 4.3 |
-| `api/bac_api/mcp_server.py` | MCP server (`bac-mcp`) on the same run store: 11 tools to run, change, query, compare and export designs. No signing tool |
-| `web/` | Brief form, 3D model coloured by verified utilisation, checks table, calculation report, run history with diffs, engineer sign-off |
-| `preview/` | Precomputes 144 variants so the web app can run as a static demo with no server |
+| `engine/aecpipe/architecture.py` | Site geometry (WGS84 → site metres), per-edge setbacks, building frame on the plot, grid auto-fit, the grid bays inside any footprint (L, U, T shapes), planning and coordination checks |
+| `engine/aecpipe/flow.py` | Fixed-base design run: 3D RC frame in OpenSeesPy (modal analysis condensed exactly to the floor diaphragms), lateral-force seismic analysis, EC2/EC8 member checks, drift and θ, actions at every column base |
+| `api/` | Runs stored as commits (parent, intent and bundle hashes), diffs, engineer sign-off, CARTO site lookups (`/api/site/*`) and every export (`/api/runs/{id}/export/{fmt}`) |
+| `api/bac_api/mcp_server.py` | MCP server (`bac-mcp`) for AI agents: find a site, run, change, query, compare and export designs. No signing tool |
+| `web/` | The pipeline as the app: GIS stage, architecture editor with 3D massing, structural stage with 3D model, checks, foundations and report, run history with diffs, sign-off, export menu |
+| `revit-addin/` | Revit add-in (2024–2026) that builds a run as native Revit elements and exports DWG |
+| `preview/` | 216 precomputed variants so the web app runs as a static demo with no server |
 
 ## Run it
 
@@ -36,96 +38,124 @@ npm install
 npm run dev                                # app on http://localhost:5173, /api proxied to :8000
 ```
 
-One-process mode: `cd web && npm run build`, then the API also serves the app at
-http://127.0.0.1:8000/.
+One-process mode: `cd web && npm run build`, then the API also serves the app at http://127.0.0.1:8000/.
 
-Tests:
+Optional, for more export formats: `apt install assimp-utils` (FBX, 3DS) and
+[ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter) (DWG; set
+`BAC_ODA_CONVERTER` to its path).
 
-```bash
-pytest engine/tests api/tests
-```
+Tests: `pytest engine/tests api/tests`.
 
-## Static preview
+## GIS: the plot from CARTO
 
-```bash
-python preview/make_variants.py            # 144 engine runs, a few minutes
-cd web && npm run build:preview && cd ..
-python preview/pack.py                     # copies the variants into web/dist-preview/data
-```
+Set these on the API server (never in the browser):
 
-`web/dist-preview` is then a static site. In it you can change storeys (3 to 8), seismic ag
-(0.05 to 0.30 g), soil profile and column size; other inputs need the live engine.
-
-## IFC 4.3 export
-
-`GET /api/runs/{id}/model.ifc` (or the cube button in the web app's toolbar) writes an IFC4X3 file
-with IfcOpenShell: storeys, the structural grid, columns, beams, slabs and pad footings as extruded
-solids, concrete grades, standard `Pset_*Common` and `Qto_*BaseQuantities` sets, and reinforcement.
-Every element also carries a **`BaC_Verification`** property set:
-
-| Property | Example |
+| Variable | Value |
 | --- | --- |
-| `RunId`, `BundleHash`, `IntentHash` | the run the element came from, so the file can be traced back to its checks |
-| `Result`, `MaxUtilisation` | worst result and highest verified utilisation of the element's checks |
-| `GoverningCheck`, `ChecksCount` | e.g. `EC2-COLUMN-NM-BIAXIAL: Biaxial N–M capacity` |
-| `SignedBy` | set once an engineer has signed the run |
+| `CARTO_API_BASE_URL` | your workspace's API base URL, from CARTO → Developers (e.g. `https://gcp-europe-west1.api.carto.com`) |
+| `CARTO_API_TOKEN` | an API access token with the **SQL** and **LDS** APIs allowed |
+| `CARTO_CONNECTION` | default `carto_dw` (CARTO Data Warehouse, BigQuery) |
+| `CARTO_BUILDINGS_TABLE` | default `bigquery-public-data.overture_maps.building` (Overture Maps) |
+| `CARTO_PARCELS_TABLE`, `_GEOM`, `_ID` | optional: your own parcel or cadastral table on the same connection |
 
-The project holds a `BaC_Run` set with the change note, author, code, approach and, once signed,
-the signer, registration and seal. The tests reopen the file and validate it against the schema.
+The GIS stage then geocodes an address (LDS API), lists the building footprints and parcels around
+it (SQL API, named query parameters only), and lets you use one as the **plot** (the building keeps
+its shape and is centred in the buildable area) or as the **footprint** (with a grid fitted to it).
+You can also draw the plot on the CARTO basemap, or upload GeoJSON, KML or DXF. Setbacks are per
+edge; height, coverage and FAR limits become checks. The seismic ground category (A–E) is an input
+from the geotechnical report. Overture building data is © OpenStreetMap contributors and others (ODbL).
+
+## Architecture editor
+
+In the plan: drag footprint corners (they snap to grid lines and square corners), click **+** on an
+edge to add one, double-click a corner to remove it; drag grid bubbles to move grid lines; drag
+stair and lift cores and resize them. Presets give a rectangle, L, U or T, or fill the buildable
+area. Storeys have heights and uses (residential, office, retail …), which set the imposed loads.
+Areas, coverage, FAR, setbacks, height, grid coverage and core clashes are checked as you edit, and
+the 3D massing view shows the building on its plot. The structure is generated from this: columns at
+the corners of the grid bays the footprint covers, beams on their edges, slabs on the bays.
+
+## Exports
+
+| Format | Contents | How you get it |
+| --- | --- | --- |
+| **IFC 4.3** | Site with the plot, georeferenced (UTM `IfcMapConversion`, true north, latitude / longitude); storeys; floor slabs with core openings, envelope and core walls, one space per storey with net area; columns, beams, pedestals, pad footings; `Pset_*Common`, `Qto_*`, reinforcement and `BaC_Verification` (run, hashes, result, utilisation, governing check, signer) | Export menu, `GET /api/runs/{id}/export/ifc`, or the MCP tool `export_run` |
+| **BCF 2.1** | One topic per failing or review rule, pointing at the elements by IFC GlobalId, with a viewpoint on the worst one | Export menu: open it in BIMcollab, Solibri, Revit or Navisworks next to the IFC |
+| **RVT** | Native Revit levels, grids, structural columns and beams (one type per section), floors, walls, footings, rooms and survey point | Export menu → *Revit import*, then **Import run** in the Revit add-in (`revit-addin/`), then save as .rvt |
+| **DXF** | Site plan, foundation plan, a plan per storey, section and elevation: model space in metres plus an A3 paper-space layout per sheet, on named layers | Export menu |
+| **DWG** | The same drawings | Export menu when ODA File Converter is on the server; or **Export DWG** in the Revit add-in |
+| **PDF / PNG** | The drawing set on A3 sheets with a title block | Export menu |
+| **glTF, OBJ, FBX, 3DS** | One mesh per element, a material per kind; Y-up (3DS Z-up) | Export menu (FBX and 3DS need Assimp) |
+| **Excel / CSV** | Areas by storey and use; column, beam, slab, wall and footing schedules; concrete by grade with a reinforcement estimate; foundation actions; every check | Export menu |
+| **JSON / Markdown** | The full run bundle; the calculation report | Export menu |
+
+All exports carry the run id, and IFC, BCF and Revit use the same element ids, so an issue in BCF,
+an element in IFC and a family instance in Revit (its *Mark*) can be traced to the same check.
+
+## Revit add-in
+
+See [revit-addin/README.md](revit-addin/README.md). It reads the *Revit import* file of a run and
+builds it with the metric library families (`M_Concrete-Rectangular-Column`,
+`M_Concrete-Rectangular Beam`, `M_Footing-Rectangular`), puts the element id in *Mark* and the check
+result in *Comments*, and sets the survey point. **Export DWG** writes every plan view to DWG.
 
 ## MCP server: let an AI agent design
 
-`bac-mcp` exposes the engine to any MCP client (Claude Code, Claude Desktop, Cursor, others). It
+`bac-mcp` exposes the platform to any MCP client (Claude Code, Claude Desktop, Cursor, others). It
 uses the same run store as the API (`BAC_DATA`), so every run an agent makes appears in the web
 app's history with its parent, change note and an "AI agent" label.
 
 | Tool | What it does |
 | --- | --- |
 | `list_examples`, `get_example` | sample intents to start from |
+| `find_site` | geocode an address with CARTO; list building footprints and parcels around it |
+| `apply_site` | set a polygon as the plot (building centred on it) or as the footprint (grid fitted), as a child run |
 | `validate_intent` | check an intent without running the engine |
-| `run_design` | run the engine on a full intent; returns counts, the governing check and issues grouped by rule |
-| `propose_change` | child run of an existing run with dotted-path edits, e.g. `{"site.seismic.ag_g": 0.25, "building.columns[1].b": 0.5}`, plus what changed |
+| `run_design` | run the engine on a full intent; returns counts, the governing check, issues grouped by rule, massing figures |
+| `propose_change` | child run with dotted-path edits, e.g. `{"site.seismic.ag_g": 0.25, "structure.columns[1].b": 0.5}` |
 | `list_runs`, `get_run` | the history, and one run's summary |
-| `query_checks`, `get_element` | filter checks by result, rule or element; one element with its design and checks |
-| `diff_runs` | intent changes, count changes, results that changed (new failures first), resized footings |
-| `export_ifc` | write the run's IFC 4.3 model and return its path |
+| `query_checks`, `get_element` | filter checks; one element with its design, actions and checks |
+| `diff_runs` | intent changes, count changes, results that changed (new failures first), changed footings |
+| `list_export_formats`, `export_run`, `export_ifc` | write any export and return its path |
 
 There is **no signing tool**: agents propose, the engines verify, and only a licensed engineer
-signs, in the web app.
-
-Claude Code picks up [`.mcp.json`](.mcp.json) in this folder after `pip install -e engine -e api`;
-without `BAC_DATA`, the server and the API both use `data/` at the repo root.
-For Claude Desktop, add this to `claude_desktop_config.json`:
+signs, in the web app. Claude Code picks up [`.mcp.json`](.mcp.json); for Claude Desktop:
 
 ```json
-{
-  "mcpServers": {
-    "building-as-code": {
-      "command": "bac-mcp",
-      "env": { "BAC_DATA": "/absolute/path/to/building-as-code/data" }
-    }
-  }
-}
+{ "mcpServers": { "building-as-code": { "command": "bac-mcp", "env": { "BAC_DATA": "/path/to/data" } } } }
 ```
 
-`bac-mcp --http --port 8001` serves streamable HTTP instead of stdio.
+## Static preview
+
+```bash
+python preview/make_variants.py            # 216 engine runs, about 8 minutes on 2 cores
+cd web && npm run build:preview && cd ..
+python preview/pack.py                     # groups the variants into web/dist-preview/data
+```
+
+`web/dist-preview` is a static site. Its presets (storeys 3–8, ag 0.05–0.30 g, ground category B/C/D,
+column size) give engine results; the GIS stage and the editor work fully, and other edits show
+what needs the live engine.
 
 ## How a run flows
 
-1. The **intent** (project JSON) is validated: grids, storeys, column ranges, soil layers, seismic data.
-2. The **engine** runs site checks, a fixed-base analysis, footing design, a second analysis on soil
-   springs, re-verification and every member check.
-3. The API stores a **bundle**: the intent, the analysed geometry, every check, the report, with SHA-256 hashes.
+1. The **intent** (`bac.intent/2`: site, architecture, structure) is validated.
+2. The **engine** checks the architecture against the plot and its rules, builds the frame on the
+   bays the footprint covers, analyses it on fixed supports and checks every member.
+3. The API stores a **bundle**: the intent, the analysed geometry, every check, the foundation
+   actions and the report, with SHA-256 hashes.
 4. The web app shows it; a **diff** against the parent run shows what changed and why.
 5. An engineer **signs**: possible only with no failing checks and a note on every review item. The
    seal is a SHA-256 of the sign-off record, which includes the bundle hash.
+
+The geotechnical modules of the first prototype stay in `engine/aecpipe/geotech` (and the
+`engine/examples/legacy` sample) as a library; the platform does not call them.
 
 ## Licence
 
 | Part | Licence | Why |
 | --- | --- | --- |
-| `engine/`, `preview/`, rule packs | [Apache-2.0](LICENSE) | Permissive with a patent grant, so firms and tools can embed the engine |
+| `engine/`, `preview/`, `revit-addin/`, rule packs | [Apache-2.0](LICENSE) | Permissive with a patent grant, so firms and tools can embed them |
 | `api/`, `web/` | [AGPL-3.0-or-later](api/LICENSE) | Anyone who runs a modified copy of the platform as a service must publish their changes |
 
-Apache-2.0 code can be used inside the AGPL server; the reverse is not allowed. Certified rule
-packs and validation dossiers are not part of this repository.
+Apache-2.0 code can be used inside the AGPL server; the reverse is not allowed.

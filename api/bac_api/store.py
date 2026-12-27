@@ -16,13 +16,14 @@ from .bundle import sha256
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    """UTC time to the microsecond, so runs made within the same second keep their order."""
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
 class RunStore:
     def __init__(self, root: str | Path):
         self.root = Path(root)
-        for sub in ("runs", "bundles", "signatures", "ifc"):
+        for sub in ("runs", "bundles", "signatures", "exports"):
             (self.root / sub).mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
 
@@ -48,7 +49,7 @@ class RunStore:
         recs = [json.loads(p.read_text(encoding="utf-8")) for p in (self.root / "runs").glob("*.json")]
         for r in recs:
             r["signed"] = (self.root / "signatures" / f"{r['id']}.json").exists()
-        return sorted(recs, key=lambda r: r["created"], reverse=True)
+        return sorted(recs, key=lambda r: (r["created"], r.get("seq", 0)), reverse=True)
 
     def record(self, rid: str) -> dict:
         p = self.root / "runs" / f"{rid}.json"
@@ -68,13 +69,23 @@ class RunStore:
 
     def ifc(self, rid: str) -> Path:
         """Path of the run's IFC file, written on first request (and again after sign-off)."""
-        from .ifc_export import write  # IfcOpenShell is only loaded when a model is asked for
+        return self.export(rid, "ifc")[0]
+
+    def export(self, rid: str, fmt: str) -> tuple[Path, str]:
+        """Path and MIME type of one export of the run, written on first request (again after sign-off)."""
+        from .exports import FORMATS, render
 
         sig = self.signature(rid)
-        path = self.root / "ifc" / f"{rid}{'-signed' if sig else ''}.ifc"
+        ext = FORMATS[fmt]["ext"] if fmt in FORMATS else "-all.zip"
+        path = self.root / "exports" / rid / f"{fmt}{'-signed' if sig else ''}{ext}"
+        mime = FORMATS[fmt]["mime"] if fmt in FORMATS else "application/zip"
         if not path.exists():
-            write(self.bundle(rid), path, self.record(rid), sig)
-        return path
+            data, mime = render(self.bundle(rid), self.record(rid), sig, fmt)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(path.suffix + ".part")
+            tmp.write_bytes(data)
+            tmp.replace(path)
+        return path, mime
 
     # --------------------------------------------------------------- signatures
     def signature(self, rid: str) -> dict | None:

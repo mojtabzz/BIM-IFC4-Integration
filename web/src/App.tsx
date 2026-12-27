@@ -7,6 +7,7 @@ import type { Bundle, Intent, Result, RunRecord, Signature } from './api/types'
 import { archChecks, archMetrics } from './archChecks'
 import ArchStage from './components/ArchStage'
 import ChecksTable from './components/ChecksTable'
+import ExportMenu from './components/ExportMenu'
 import Foundations from './components/Foundations'
 import History from './components/History'
 import Inspector from './components/Inspector'
@@ -130,17 +131,7 @@ export default function App() {
     const t = setTimeout(() => setNotice(''), 6000)
     return () => clearTimeout(t)
   }, [notice])
-  const exportIfc = () => {
-    if (!current) return
-    if (!backend?.ifcUrl) {
-      setNotice('IFC 4.3 export runs on the live engine: start the API and the web app (see the README) to download the model with its checks on every element.')
-      return
-    }
-    const a = document.createElement('a')
-    a.href = backend.ifcUrl(current.record.id)
-    a.download = ''
-    a.click()
-  }
+  const [exportOpen, setExportOpen] = useState(false)
 
   useEffect(() => {
     makeBackend()
@@ -240,7 +231,7 @@ export default function App() {
         <ToolButton icon={Icon.pipeline} label="Pipeline" active={view === 'stage'} onClick={() => setView('stage')} />
         <ToolButton icon={Icon.history} label={`Runs and sign-off (${runs.length})`} active={view === 'runs'} onClick={() => setView('runs')} />
         <ToolButton icon={Icon.report} label="Calculation report" onClick={() => { go('structural'); setTab('report') }} disabled={!b} />
-        <ToolButton icon={Icon.ifc} label={backend.ifcUrl ? 'Export IFC 4.3 model' : 'Export IFC 4.3 model (live engine only)'} onClick={exportIfc} disabled={!current} />
+        <ToolButton icon={Icon.ifc} label="Export: IFC, BCF, Revit, DWG/DXF, PDF, 3D, schedules" active={exportOpen} onClick={() => setExportOpen((o) => !o)} disabled={!current} />
         {backend instanceof PreviewBackend && (
           <ToolButton icon={Icon.reset} label="Clear preview history" onClick={() => { backend.reset(); location.reload() }} />
         )}
@@ -249,6 +240,7 @@ export default function App() {
         <span className={`mode ${backend.mode}`}>{backend.mode === 'preview' ? 'Preview' : 'Live engine'}</span>
       </header>
 
+      {exportOpen && current && <ExportMenu backend={backend} runId={current.record.id} onClose={() => setExportOpen(false)} />}
       <main className="canvas">
         <div className="page">
           <div className="pipeline-wrap">

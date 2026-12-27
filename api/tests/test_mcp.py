@@ -63,7 +63,7 @@ async def _session_flow():
             assert not _data(await s.call_tool("find_site", {"address": "Via Rizzoli 1, Bologna"}))["ok"]
 
             ifc = _data(await s.call_tool("export_ifc", {"run_id": base["run_id"]}))
-            assert ifc["schema"].startswith("IFC4X3") and ifc["elements"]["IfcColumn"] == 72
+            assert ifc["schema"].startswith("IFC4X3") and ifc["elements"]["IfcColumn"] == 72 + 12   # columns and footing pedestals
 
             runs = _data(await s.call_tool("list_runs", {}))
             assert [r["author"] for r in runs][:4] == ["agent"] * 4

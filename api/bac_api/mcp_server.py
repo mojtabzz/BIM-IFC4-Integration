@@ -329,6 +329,28 @@ def apply_site(base_run_id: str, polygon_lonlat: list[list[float]], use_as: str,
     return _run(P, base_run_id, message, author)
 
 
+@server.tool()
+def list_export_formats() -> list[dict[str, Any]]:
+    """Export formats (IFC, BCF, Revit, DXF, DWG, PDF, PNG, GLB, OBJ, FBX, 3DS, XLSX, CSV, JSON, report) and
+    whether this server can produce each."""
+    from .exports import catalogue
+
+    return catalogue()
+
+
+@server.tool()
+def export_run(run_id: str, fmt: str) -> dict[str, Any]:
+    """Write one export of a run (fmt from list_export_formats, or "all" for a zip) and return its path here."""
+    _get(run_id)
+    try:
+        path, mime = store.export(run_id, fmt)
+    except KeyError:
+        return {"ok": False, "errors": [f"unknown format {fmt}; call list_export_formats"]}
+    except RuntimeError as exc:
+        return {"ok": False, "errors": [str(exc)]}
+    return {"ok": True, "path": str(path), "bytes": path.stat().st_size, "mime": mime}
+
+
 def main():
     ap = argparse.ArgumentParser(description="Building-as-Code MCP server")
     ap.add_argument("--http", action="store_true", help="serve streamable HTTP instead of stdio")

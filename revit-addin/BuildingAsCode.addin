@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copy this file and BuildingAsCode.Revit.dll (and System.Text.Json*.dll for Revit 2024) to
+     %AppData%\Autodesk\Revit\Addins\<version>\   e.g. ...\Addins\2025\ -->
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Building-as-Code</Name>
+    <Assembly>BuildingAsCode.Revit.dll</Assembly>
+    <FullClassName>BuildingAsCode.Revit.App</FullClassName>
+    <ClientId>5b1f8d2e-3c4a-4e6f-9a7b-1c2d3e4f5a6b</ClientId>
+    <VendorId>BAC</VendorId>
+    <VendorDescription>Building-as-Code (open source)</VendorDescription>
+  </AddIn>
+</RevitAddIns>

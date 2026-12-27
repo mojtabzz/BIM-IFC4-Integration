@@ -33,12 +33,24 @@ export interface Backend {
   ifcUrl?(id: string): string
   /** Download address of one export format of a run (live engine only). */
   exportUrl?(id: string, fmt: string): string
+  exportCatalogue(): Promise<ExportFormat[]>
   siteConfig(): Promise<SiteConfig>
   geocode(address: string, country?: string): Promise<GeocodeHit[]>
   buildings(lon: number, lat: number, radius?: number): Promise<CartoFeature[]>
   parcels(lon: number, lat: number, radius?: number): Promise<CartoFeature[]>
   axes?: PreviewAxes
 }
+
+export interface ExportFormat { fmt: string; label: string; group: string; ext: string; available: boolean; note: string }
+
+// The formats the API offers (api/bac_api/exports/__init__.py); the preview lists them as live-only.
+export const EXPORT_FORMATS: [string, string, string][] = [
+  ['ifc', 'IFC 4.3 model', 'BIM'], ['bcf', 'BCF 2.1 issues', 'BIM'], ['revit', 'Revit import (add-in)', 'BIM'],
+  ['dxf', 'DXF drawings', '2D documentation'], ['dwg', 'DWG drawings', '2D documentation'], ['pdf', 'PDF sheets (A3)', '2D documentation'],
+  ['png', 'PNG sheets (zip)', '2D documentation'], ['glb', 'glTF (GLB)', '3D'], ['obj', 'OBJ + MTL (zip)', '3D'], ['fbx', 'FBX', '3D'],
+  ['3ds', '3DS', '3D'], ['xlsx', 'Quantities and schedules (Excel)', 'Data'], ['csv', 'Schedules as CSV (zip)', 'Data'],
+  ['json', 'Run bundle (JSON)', 'Data'], ['md', 'Calculation report (Markdown)', 'Data'], ['all', 'Everything (zip)', 'All'],
+]
 
 const q = (o: Record<string, string | number>) => new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)])).toString()
 
@@ -75,6 +87,9 @@ export class LiveBackend implements Backend {
   }
   siteConfig() {
     return call<SiteConfig>('/api/site/config')
+  }
+  exportCatalogue() {
+    return call<ExportFormat[]>('/api/exports')
   }
   geocode(address: string, country = '') {
     return call<GeocodeHit[]>(`/api/site/geocode?${q({ address, country })}`)
@@ -163,6 +178,7 @@ export class PreviewBackend implements Backend {
   axes?: PreviewAxes
   private manifest!: Manifest
   private cache = new Map<string, Bundle>()
+  private groups = new Map<string, Promise<Record<string, { gz: string }>>>()
   private st: Stored = { records: [], bundles: {}, intents: {}, signatures: {} }
   private base: string
 
@@ -212,16 +228,27 @@ export class PreviewBackend implements Backend {
     const hit = this.cache.get(key)
     if (hit) return hit
     const file = this.manifest.variants[key]
-    const res = await fetch(this.base + file)
     let buf: ArrayBuffer
-    if (file.endsWith('.json')) {
-      // published preview: {"gz": base64 of the gzip bytes}
+    if (file.includes('#')) {
+      // published preview: variants grouped per file, {key: {"gz": base64 of the gzip bytes}}
+      const [path, k] = file.split('#')
+      let group = this.groups.get(path)
+      if (!group) {
+        group = fetch(this.base + path).then((r) => r.json() as Promise<Record<string, { gz: string }>>)
+        this.groups.set(path, group)
+      }
+      const bin = atob((await group)[k].gz)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      buf = bytes.buffer
+    } else if (file.endsWith('.json')) {
+      const res = await fetch(this.base + file)
       const bin = atob(((await res.json()) as { gz: string }).gz)
       const bytes = new Uint8Array(bin.length)
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
       buf = bytes.buffer
     } else {
-      buf = await res.arrayBuffer()
+      buf = await (await fetch(this.base + file)).arrayBuffer()
     }
     const b = JSON.parse(await inflate(buf)) as Bundle
     this.cache.set(key, b)
@@ -236,6 +263,9 @@ export class PreviewBackend implements Backend {
   }
   async validate(intent: Intent) {
     return this.matchVariant(intent) ? [] : [PREVIEW_LIMIT]
+  }
+  async exportCatalogue(): Promise<ExportFormat[]> {
+    return EXPORT_FORMATS.map(([fmt, label, group]) => ({ fmt, label, group, ext: '', available: false, note: 'runs on the live engine' }))
   }
   async siteConfig(): Promise<SiteConfig> {
     return { carto: { configured: false, connection: '', buildings_table: null, parcels: false } }

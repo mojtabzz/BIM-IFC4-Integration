@@ -8,13 +8,13 @@ version = "0.1.0"
 description = "Building-as-Code web API: runs the aecpipe engine, stores runs as commits, diffs and signs them"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.10"
-dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "ifcopenshell>=0.8", "mcp>=2", "aecpipe"]
+dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "ifcopenshell>=0.8", "mcp>=2", "ezdxf>=1.3", "pyproj>=3.6", "trimesh>=4", "mapbox-earcut", "cairocffi>=1.6", "openpyxl>=3.1", "aecpipe"]
 
 [project.scripts]
 bac-mcp = "bac_api.mcp_server:main"
 
 [project.optional-dependencies]
-test = ["pytest", "httpx"]
+test = ["pytest", "httpx", "pypdf"]
 
 [tool.setuptools.packages.find]
 include = ["bac_api*"]

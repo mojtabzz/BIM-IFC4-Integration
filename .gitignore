@@ -232,3 +232,5 @@ web/node_modules/
 web/dist/
 web/dist-preview/
 *.log
+revit-addin/bin/
+revit-addin/obj/

@@ -169,6 +169,31 @@ def model_ifc(rid: str):
     return FileResponse(path, media_type="application/x-step", filename=f"{name}-{rid}.ifc")
 
 
+@app.get("/api/exports")
+def export_formats():
+    """Every export format, grouped, with whether this server can produce it."""
+    from .exports import catalogue
+
+    return catalogue()
+
+
+@app.get("/api/runs/{rid}/export/{fmt}")
+def export_run(rid: str, fmt: str):
+    from .exports import FORMATS, filename
+
+    if fmt not in FORMATS and fmt != "all":
+        raise HTTPException(404, f"unknown export format {fmt}; see /api/exports")
+    try:
+        rec = store.record(rid)
+    except KeyError:
+        _404(rid)
+    try:
+        path, mime = store.export(rid, fmt)
+    except RuntimeError as exc:
+        raise HTTPException(501, {"errors": [str(exc)]})
+    return FileResponse(path, media_type=mime, filename=filename(rec["project"], rid, fmt))
+
+
 @app.get("/api/diff")
 def diff_runs(a: str, b: str):
     try:

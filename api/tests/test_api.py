@@ -104,7 +104,8 @@ def test_ifc_export(first_run):
     f = ifcopenshell.open(str(path))
     assert f.schema_identifier.startswith("IFC4X3")
     model = first_run["bundle"]["model"]
-    assert len(f.by_type("IfcColumn")) + len(f.by_type("IfcBeam")) == len(model["members"])
+    columns = [c for c in f.by_type("IfcColumn") if c.ObjectType != "PEDESTAL"]
+    assert len(columns) + len(f.by_type("IfcBeam")) == len(model["members"])
     assert len(f.by_type("IfcFooting")) == len(model["footings"])
     log = ifcopenshell.validate.json_logger()
     ifcopenshell.validate.validate(f, log)
