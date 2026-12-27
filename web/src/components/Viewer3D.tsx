@@ -34,7 +34,7 @@ function label(text: string, size = 64) {
   g.strokeStyle = '#1b1d21'
   g.stroke()
   g.fillStyle = '#1b1d21'
-  g.font = `500 ${size}px IBM Plex Mono, monospace`
+  g.font = `500 ${size}px Segoe UI, Helvetica, Arial, sans-serif`
   g.textAlign = 'center'
   g.textBaseline = 'middle'
   g.fillText(text, 64, 68)
@@ -70,7 +70,7 @@ export default function Viewer3D({ bundle, selected, onSelect }: Props) {
     const el = host.current!
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-    renderer.setClearColor(0xf4f3ef)
+    renderer.setClearColor(0xffffff)
     el.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
     const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 2000)
@@ -93,7 +93,7 @@ export default function Viewer3D({ bundle, selected, onSelect }: Props) {
     const pad = 4
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(x1 - x0 + 2 * pad, y1 - y0 + 2 * pad),
-      new THREE.MeshBasicMaterial({ color: 0xd9d4c7, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: 0xd8d8d8, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }),
     )
     ground.position.set(cx, cy, 0)
     scene.add(ground)

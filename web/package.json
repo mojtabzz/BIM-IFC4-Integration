@@ -11,8 +11,6 @@
     "build:preview": "tsc -b && vite build --mode preview --outDir dist-preview"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "^6.0.1",
-    "@fontsource/ibm-plex-sans": "^6.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.188.0"
