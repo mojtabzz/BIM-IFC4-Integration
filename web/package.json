@@ -11,6 +11,7 @@
     "build:preview": "tsc -b && vite build --mode preview --outDir dist-preview"
   },
   "dependencies": {
+    "polygon-clipping": "^0.15.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.188.0"

@@ -1,7 +1,7 @@
 // The pipeline as the app's navigation: GIS → Architecture → Structural → MEP → Render,
 // drawn like boxes and arrows on a diagram canvas. Each box opens its stage.
 import type { Result } from '../api/types'
-import type { StageId } from './BriefForm'
+export type StageId = 'gis' | 'architecture' | 'structural' | 'mep' | 'render'
 
 export interface StageStatus {
   id: StageId

@@ -43,22 +43,23 @@ export function diffBundles(a: Bundle, b: Bundle): Diff {
   result_changes.sort((p, q) => urgency(p) - urgency(q))
 
   const fA = new Map(a.model.footings.map((f) => [f.id, f]))
+  const size = (f: { B: number; L: number; t: number }) => `${f.B.toFixed(2)} × ${f.L.toFixed(2)} × ${f.t.toFixed(2)}`
   const footing_changes = b.model.footings
-    .filter((f) => fA.has(f.id) && (fA.get(f.id)!.B !== f.B || fA.get(f.id)!.L !== f.L))
+    .filter((f) => {
+      const o = fA.get(f.id)
+      return o && (size(o) !== size(f) || Math.abs((o.N_design ?? 0) - (f.N_design ?? 0)) >= 25)
+    })
     .map((f) => {
       const o = fA.get(f.id)!
-      return { id: f.id, before: `${o.B.toFixed(2)} × ${o.L.toFixed(2)}`, after: `${f.B.toFixed(2)} × ${f.L.toFixed(2)}`, settlement_before: o.settlement_mm, settlement_after: f.settlement_mm }
+      return { id: f.id, before: size(o), after: size(f), N_before: o.N_design ?? null, N_after: f.N_design ?? null }
     })
     .sort((p, q) => p.id.localeCompare(q.id))
 
-  const counts = (bd: Bundle) => {
-    const s = bd.summary
-    return { total: s.geotech.total + s.structure.total, pass: s.geotech.pass + s.structure.pass, review: s.geotech.review + s.structure.review, fail: s.geotech.fail + s.structure.fail }
-  }
+  const counts = (bd: Bundle) => ({ ...bd.counts })
   return {
     intent,
     counts: { before: counts(a), after: counts(b) },
-    periods: { before: a.modal.on_springs, after: b.modal.on_springs },
+    periods: { before: a.modal.T1, after: b.modal.T1 },
     members: { before: a.model.members.length, after: b.model.members.length },
     checks_added: [...cb.keys()].filter((k) => !ca.has(k)).sort(),
     checks_removed: [...ca.keys()].filter((k) => !cb.has(k)).sort(),

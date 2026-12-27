@@ -1,3 +1,5 @@
+import type { Frame, Grid, Pt, Setbacks } from '../geo'
+
 // Shapes returned by the Building-as-Code API (see api/bac_api/bundle.py).
 
 export type Result = 'pass' | 'review' | 'fail'
@@ -39,8 +41,9 @@ export interface Footing {
   L: number
   t: number
   D: number
-  settlement_mm: number
-  q_char: number
+  concrete: string
+  N_design: number
+  q_design_kPa: number | null
   util: number | null
   result: Result
 }
@@ -65,18 +68,64 @@ export interface StageSummary {
   governing: string | null
 }
 
+export interface Counts {
+  total: number
+  pass: number
+  review: number
+  fail: number
+}
+
+export interface Metrics {
+  footprint_m2: number
+  perimeter_m: number
+  storeys: number
+  height_m: number
+  gfa_m2: number
+  core_m2: number
+  net_m2: number
+  bays: number
+  grid_covered_m2: number
+  outside_grid_m2: number
+  by_use: Record<string, number>
+  plot_m2?: number
+  buildable_m2?: number
+  coverage?: number | null
+  far?: number | null
+}
+
+export interface Reaction {
+  characteristic: Record<string, { N: number; Hx: number; Hy: number; Mx: number; My: number }>
+  uls?: { N_max: number; combo_N_max: string; N_min: number; combo_N_min: string; H_max: number; M_max: number }
+  seismic?: { N_max: number; combo_N_max: string; N_min: number; combo_N_min: string; H_max: number; M_max: number }
+}
+
 export interface Bundle {
   schema: string
   intent: Intent
-  summary: { geotech: StageSummary; structure: StageSummary }
+  summary: { architecture: StageSummary; structure: StageSummary }
+  counts: Counts
   site: {
     ground_category: string
-    vs_eq: number
     topography: string
+    ST: number
     spectrum: Record<string, number | string>
-    alpha_S: number
+    origin: { lon: number; lat: number }
+    address: string
+    source: SiteSource
+    boundary?: Pt[]
+    buildable?: Pt[]
   }
-  modal: { fixed_base: { X: number; Y: number }; on_springs: { X: number; Y: number } }
+  architecture: {
+    frame: Frame
+    footprint: Pt[]
+    footprint_enu: Pt[]
+    storeys: Storey[]
+    levels: { name: string; z: number }[]
+    cores: Core[]
+    bays: [number, number][]
+    metrics: Metrics
+  }
+  modal: { T1: { X: number; Y: number } }
   seismic: Record<'X' | 'Y', { T1: number; Sd_g: number; W: number; Fb: number }>
   model: {
     grid: { x: number[]; y: number[]; names_x: string[]; names_y: string[] }
@@ -86,6 +135,7 @@ export interface Bundle {
     slabs: Slab[]
     storeys: Record<string, { util: number | null; result: Result }>
   }
+  reactions: Record<string, Reaction>
   design: {
     beams: Record<string, Record<string, string | number>>
     columns: Record<string, Record<string, string | number>>
@@ -104,6 +154,7 @@ export interface RunRecord {
   bundle_hash: string
   project: string
   summary: Bundle['summary']
+  counts: Counts
   signed?: boolean
 }
 
@@ -140,59 +191,41 @@ export interface Diff {
     id: string
     before: string
     after: string
-    settlement_before: number
-    settlement_after: number
+    N_before: number | null
+    N_after: number | null
   }[]
 }
 
-export interface Counts {
-  total: number
-  pass: number
-  review: number
-  fail: number
-}
-
-// The design intent: the engine's project JSON.
-export interface SoilLayer {
-  name: string
-  thickness: number
-  kind: 'granular' | 'cohesive' | 'fill' | 'rock'
-  gamma: number
-  gamma_sat?: number
-  phi: number
-  c?: number
-  cu?: number
-  E: number
-  nu?: number
-  Vs: number
-  [k: string]: unknown
-}
+// The design intent (schema bac.intent/2): the source code of the building.
+export type Use = 'residential' | 'office' | 'assembly' | 'retail' | 'storage' | 'parking'
+export interface Storey { name: string; height: number; use?: Use }
+export interface Core { id: string; kind: 'stair' | 'lift' | 'shaft'; x: number; y: number; w: number; d: number }
+export interface SiteSource { kind: 'drawn' | 'carto-building' | 'carto-parcel' | 'upload'; ref?: string; fetched?: string }
+export interface ContextBuilding { id: string; footprint: Pt[]; height?: number | null }
 
 export interface Intent {
+  schema: 'bac.intent/2'
   project: { name: string; type?: string; jurisdiction?: string; code: string }
   site: {
-    slope_deg?: number
-    ridge?: boolean
+    address?: string
+    source: SiteSource
+    origin: { lon: number; lat: number }
+    boundary?: Pt[]
+    setbacks?: Setbacks
+    rules?: { max_height?: number | null; max_coverage?: number | null; max_far?: number | null }
+    context?: ContextBuilding[]
     seismic: { ag_g: number; F0?: number; Tc_star?: number; q: number }
-    ground_category?: string
+    ground_category: string
+    topography: string
   }
-  soil_profile: { groundwater_depth: number; layers: SoilLayer[] }
-  geotech: { approach: string }
-  foundations: {
-    type?: string
-    depth: number
-    settlement_limit?: number
-    B_max?: number
-    pile?: { diameter: number; length: number }
+  architecture: {
+    frame: Frame
+    footprint: Pt[]
+    storeys: Storey[]
+    grid: Grid
+    cores: Core[]
   }
-  materials: { foundation_concrete?: string; revit_library?: string }
-  building: {
-    grid_x: number[]
-    grid_y: number[]
-    grid_names_x?: string[]
-    grid_names_y?: string[]
-    storey_heights: number[]
-    use?: string
+  structure: {
     concrete?: string
     rebar?: string
     columns: { storeys: [number, number]; b: number; h: number }[]
@@ -201,10 +234,15 @@ export interface Intent {
     beam_segments?: number
     stiffness_modifiers?: { beam: number; column: number }
     loads: Record<string, number>
-    wind_level_forces?: { X: number[]; Y: number[] }
+    wind?: { qp: number; cf: number }
+    footings?: { B: number; L: number; t: number; depth: number; concrete?: string; overrides?: Record<string, Partial<{ B: number; L: number; t: number; depth: number }>> }
   }
-  revit?: Record<string, unknown>
 }
+
+// CARTO answers relayed by the API (/api/site/*)
+export interface GeocodeHit { address: string; lon: number; lat: number; city?: string | null; country?: string | null; provider?: string | null }
+export interface CartoFeature { id: string; polygon: Pt[]; height?: number | null; floors?: number | null; class?: string | null; name?: string | null; distance_m: number; source: 'overture' | 'parcels' }
+export interface SiteConfig { carto: { configured: boolean; connection: string; buildings_table: string | null; parcels: boolean } }
 
 export interface RunResponse {
   record: RunRecord

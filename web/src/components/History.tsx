@@ -13,8 +13,7 @@ interface Props {
 }
 
 function counts(r: RunRecord) {
-  const s = r.summary
-  return { fail: s.geotech.fail + s.structure.fail, review: s.geotech.review + s.structure.review, total: s.geotech.total + s.structure.total }
+  return r.counts
 }
 
 // Arrays are shown run-length encoded: [3.6, 3.2, 3.2, 3.2] → "3.6, 3.2 ×3"
@@ -130,11 +129,11 @@ function DiffView({ d }: { d: Diff }) {
       )}
       {d.footing_changes.length > 0 && (
         <>
-          <h4>Footings resized ({d.footing_changes.length})</h4>
+          <h4>Footings changed ({d.footing_changes.length})</h4>
           <table className="mini-table diff-table">
             <tbody>
               {d.footing_changes.map((f) => (
-                <tr key={f.id}><td className="mono">{f.id}</td><td className="mono">{f.before} → {f.after} m</td><td className="mono">{f.settlement_before} → {f.settlement_after} mm</td></tr>
+                <tr key={f.id}><td className="mono">{f.id}</td><td className="mono">{f.before} → {f.after} m</td><td className="mono">N {f.N_before ?? '—'} → {f.N_after ?? '—'} kN</td></tr>
               ))}
             </tbody>
           </table>

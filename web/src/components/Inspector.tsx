@@ -49,13 +49,14 @@ export default function Inspector({ bundle, selected, onSelect }: Props) {
       )}
       {fnd && (
         <>
-          <div className="sub">Isolated footing under grid {fnd.grid}</div>
+          <div className="sub">Pad footing under grid {fnd.grid}: sized by you, not verified here</div>
           <dl className="kv">
             <dt>Plan</dt><dd>{fnd.B.toFixed(2)} × {fnd.L.toFixed(2)} m</dd>
             <dt>Thickness</dt><dd>{fnd.t.toFixed(2)} m</dd>
             <dt>Founding depth</dt><dd>{fnd.D.toFixed(2)} m</dd>
-            <dt>Bearing pressure</dt><dd>{fnd.q_char.toFixed(0)} kPa</dd>
-            <dt>Settlement</dt><dd>{fnd.settlement_mm.toFixed(1)} mm</dd>
+            <dt>Design N (max)</dt><dd>{fnd.N_design.toFixed(0)} kN</dd>
+            <dt>N / area</dt><dd>{fnd.q_design_kPa?.toFixed(0) ?? '—'} kPa</dd>
+            <dt>Concrete</dt><dd>{fnd.concrete}</dd>
           </dl>
         </>
       )}
@@ -92,10 +93,11 @@ function Overview({ bundle, onSelect }: { bundle: Bundle; onSelect: (id: string)
       <h3>Run overview</h3>
       <div className="sub">{bundle.intent.project.type}</div>
       <dl className="kv">
-        <dt>Ground category</dt><dd>{s.ground_category} · Vs,eq {s.vs_eq} m/s</dd>
-        <dt>Topography</dt><dd>{s.topography}</dd>
+        <dt>Ground category</dt><dd>{s.ground_category} (input)</dd>
+        <dt>Topography</dt><dd>{s.topography} · ST {s.ST}</dd>
         <dt>Spectrum S · TC</dt><dd>{Number(s.spectrum.S).toFixed(2)} · {Number(s.spectrum.TC).toFixed(2)} s</dd>
-        <dt>T1 on soil springs</dt><dd>X {bundle.modal.on_springs.X.toFixed(2)} s · Y {bundle.modal.on_springs.Y.toFixed(2)} s</dd>
+        <dt>T1, fixed supports</dt><dd>X {bundle.modal.T1.X.toFixed(2)} s · Y {bundle.modal.T1.Y.toFixed(2)} s</dd>
+        <dt>GFA · storeys</dt><dd>{bundle.architecture.metrics.gfa_m2.toFixed(0)} m² · {bundle.architecture.metrics.storeys}</dd>
         <dt>Base shear X · Y</dt><dd>{bundle.seismic.X.Fb.toFixed(0)} · {bundle.seismic.Y.Fb.toFixed(0)} kN</dd>
         <dt>Seismic weight</dt><dd>{bundle.seismic.X.W.toFixed(0)} kN</dd>
       </dl>

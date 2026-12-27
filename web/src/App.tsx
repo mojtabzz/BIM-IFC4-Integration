@@ -1,37 +1,43 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ApiError, makeBackend, PreviewBackend, variantIntent } from './api/client'
+import { ApiError, makeBackend, PREVIEW_LIMIT, PreviewBackend, variantIntent } from './api/client'
 import type { Backend } from './api/client'
 import { diffBundles } from './api/diff'
 import { canonical } from './api/hash'
 import type { Bundle, Intent, Result, RunRecord, Signature } from './api/types'
-import BriefForm, { type PreviewForm, type StageId } from './components/BriefForm'
+import { archChecks, archMetrics } from './archChecks'
+import ArchStage from './components/ArchStage'
 import ChecksTable from './components/ChecksTable'
+import Foundations from './components/Foundations'
 import History from './components/History'
 import Inspector from './components/Inspector'
-import Pipeline, { type StageStatus } from './components/Pipeline'
-import { Plan, Section } from './components/PlanView'
+import Pipeline, { type StageId, type StageStatus } from './components/Pipeline'
 import Report from './components/Report'
-import SiteView from './components/SiteView'
+import SiteStage from './components/SiteStage'
+import StructureForm from './components/StructureForm'
 import { Icon, Sep, ToolButton } from './components/Toolbar'
 import Viewer3D from './components/Viewer3D'
 import { governing } from './util'
 
-type StructTab = 'model' | 'checks' | 'report'
+type StructTab = 'model' | 'checks' | 'foundations' | 'report'
 type Current = { record: RunRecord; bundle: Bundle; signature: Signature | null; intact: boolean }
 const RANK: Record<Result, number> = { pass: 0, review: 1, fail: 2 }
 const worst = (rs: Result[]): Result | 'none' => (rs.length ? rs.reduce((a, b) => (RANK[b] > RANK[a] ? b : a)) : 'none')
 
 function describeChanges(before: Intent | undefined, after: Intent): string {
   if (!before) return 'Baseline'
-  const fake = (i: Intent) => ({ intent: i, checks: [], model: { footings: [], members: [] }, summary: { geotech: { total: 0, pass: 0, review: 0, fail: 0 }, structure: { total: 0, pass: 0, review: 0, fail: 0 } }, modal: { on_springs: { X: 0, Y: 0 } } }) as unknown as Bundle
+  const fake = (i: Intent) => ({ intent: i, checks: [], model: { footings: [], members: [] }, counts: { total: 0, pass: 0, review: 0, fail: 0 }, modal: { T1: { X: 0, Y: 0 } } }) as unknown as Bundle
   const ch = diffBundles(fake(before), fake(after)).intent.filter((c) => c.path !== 'project.type')
   if (!ch.length) return 'Re-run'
   const parts: string[] = []
-  const n0 = before.building.storey_heights.length, n1 = after.building.storey_heights.length
+  const n0 = before.architecture.storeys.length, n1 = after.architecture.storeys.length
   if (n0 !== n1) parts.push(`${n0} → ${n1} storeys`)
   if (before.site.seismic.ag_g !== after.site.seismic.ag_g) parts.push(`ag ${before.site.seismic.ag_g} → ${after.site.seismic.ag_g}`)
-  if (canonical(before.soil_profile) !== canonical(after.soil_profile)) parts.push('soil profile changed')
-  if (before.building.columns[0]?.b !== after.building.columns[0]?.b) parts.push(`columns ${before.building.columns[0]?.b} → ${after.building.columns[0]?.b} m`)
+  if (before.site.ground_category !== after.site.ground_category) parts.push(`ground ${before.site.ground_category} → ${after.site.ground_category}`)
+  if (canonical(before.site.boundary) !== canonical(after.site.boundary)) parts.push(`new plot (${after.site.source.kind})`)
+  if (canonical(before.architecture.footprint) !== canonical(after.architecture.footprint)) parts.push('footprint reshaped')
+  if (canonical(before.architecture.grid) !== canonical(after.architecture.grid)) parts.push('grid moved')
+  if (canonical(before.architecture.cores) !== canonical(after.architecture.cores)) parts.push('cores changed')
+  if (before.structure.columns[0]?.b !== after.structure.columns[0]?.b) parts.push(`columns ${before.structure.columns[0]?.b} → ${after.structure.columns[0]?.b} m`)
   if (parts.length) return parts.join(', ')
   const f = (v: unknown) => (typeof v === 'number' ? String(+v.toFixed(3)) : v == null ? '—' : String(v))
   return ch.slice(0, 3).map((c) => `${c.path.split('.').slice(-1)[0]} ${f(c.before)} → ${f(c.after)}`).join(', ')
@@ -63,7 +69,7 @@ export default function App() {
   const [current, setCurrent] = useState<Current | null>(null)
   const [runs, setRuns] = useState<RunRecord[]>([])
   const [selected, setSelected] = useState<string | null>(null)
-  const [stage, setStage] = useState<StageId>('structural')
+  const [stage, setStage] = useState<StageId>('gis')
   const [view, setView] = useState<'stage' | 'runs'>('stage')
   const [tab, setTab] = useState<StructTab>('model')
   const [running, setRunning] = useState(false)
@@ -160,32 +166,37 @@ export default function App() {
   const dirty = useMemo(() => !!intent && !!current && canonical(intent) !== canonical(current.bundle.intent), [intent, current])
   const suggested = useMemo(() => (intent ? describeChanges(current?.bundle.intent, intent) : ''), [intent, current])
 
-  const previewForm: PreviewForm | undefined = useMemo(() => {
+  // Preview: the presets rebuild the sample intent exactly as preview/make_variants.py did, so it matches a variant.
+  const pv = useMemo(() => {
     if (!(backend instanceof PreviewBackend) || !backend.axes || !intent) return undefined
+    const base = backend.baseIntent
+    const cur = (i: Intent) => ({ n: i.architecture.storeys.length, ag: i.site.seismic.ag_g, g: i.site.ground_category, col: i.structure.columns[0]?.b ?? 0.5 })
+    const c = cur(intent)
+    const go = (n = c.n, ag = c.ag, g = c.g, col = c.col) => setIntent(variantIntent(base, n, ag, g, col, intent.project.name))
     return {
       axes: backend.axes,
-      soils: backend.soils,
-      rebuild: (s, ag, soil, col) => variantIntent({ base: intent, soils: backend.soils }, s, ag, soil, col),
+      matches: !!backend.matchVariant(intent),
+      site: { axes: backend.axes, pick: (ag: number, g: string) => go(c.n, ag, g) },
+      arch: { axes: backend.axes, pick: (n: number) => go(n) },
+      structure: { axes: backend.axes, pick: (col: number) => go(c.n, c.ag, c.g, col) },
+      reset: () => go(),
     }
   }, [backend, intent])
+  const metrics = useMemo(() => (intent ? archMetrics(intent) : null), [intent])
+  const aChecks = useMemo(() => (intent && metrics ? archChecks(intent, metrics) : []), [intent, metrics])
 
   if (fatal) return <div className="empty"><div><h3>Could not start</h3><p>{fatal}</p></div></div>
   if (!backend || !intent) return <div className="empty"><div><div className="spinner" /><p>Loading the engine…</p></div></div>
 
   const b = current?.bundle
-  const sum = b?.summary
-  const tot = sum && {
-    total: sum.geotech.total + sum.structure.total,
-    fail: sum.geotech.fail + sum.structure.fail,
-    review: sum.geotech.review + sum.structure.review,
-  }
+  const tot = b?.counts
   const gov = b ? governing(b.checks) : null
-  const siteChecks = b ? b.checks.filter((c) => c.element === 'Site' || c.rule === 'GEO-WEAK-LAYER' || c.rule === 'GEO-LIQUEFACTION-SCREEN') : []
-  const nGrid = `${intent.building.grid_x.length}×${intent.building.grid_y.length}`
+  const siteChecks = aChecks.filter((c) => ['ARCH-SETBACK', 'ARCH-COVERAGE', 'ARCH-FAR', 'ARCH-HEIGHT'].includes(c.rule))
+  const M = metrics!
 
   const stages: StageStatus[] = [
-    { id: 'gis', name: 'GIS', built: true, line: b ? `ground ${b.site.ground_category} · ag ${intent.site.seismic.ag_g} g` : `ag ${intent.site.seismic.ag_g} g`, result: worst(siteChecks.map((c) => c.result)) },
-    { id: 'architecture', name: 'Architecture', built: true, line: `${nGrid} grid · ${intent.building.storey_heights.length} storeys`, result: 'none' },
+    { id: 'gis', name: 'GIS', built: true, line: `${M.plot_m2 ? `plot ${M.plot_m2.toFixed(0)} m²` : 'no plot'} · ag ${intent.site.seismic.ag_g} g`, result: worst(siteChecks.map((c) => c.result)) },
+    { id: 'architecture', name: 'Architecture', built: true, line: `${M.storeys} storeys · ${M.gfa_m2.toFixed(0)} m² GFA`, result: worst(aChecks.map((c) => c.result)) },
     { id: 'structural', name: 'Structural', built: true, line: tot ? `${tot.total} checks · ${tot.fail} fail` : 'not run yet', result: b ? worst(b.checks.map((c) => c.result)) : 'none' },
     { id: 'mep', name: 'MEP', built: false, line: 'not built yet', result: 'none' },
     { id: 'render', name: 'Render', built: false, line: 'not built yet', result: 'none' },
@@ -200,19 +211,17 @@ export default function App() {
     a.click()
     URL.revokeObjectURL(a.href)
   }
-  const setProject = (fn: (p: Intent['project'], g: Intent['geotech']) => void) => {
+  const setProject = (fn: (p: Intent['project']) => void) => {
     const d: Intent = JSON.parse(JSON.stringify(intent))
-    fn(d.project, d.geotech)
+    fn(d.project)
     setIntent(d)
   }
   const go = (s: StageId) => { setStage(s); setView('stage') }
-
-  const inputs = (s: 'gis' | 'architecture' | 'structural') => (
-    <aside className="panel inputs">
-      {previewForm && <p className="note">Preview: the highlighted presets switch between results computed in advance. Every input is editable in the live app.</p>}
-      <BriefForm stage={s} intent={intent} onChange={setIntent} preview={previewForm} />
-      {dirty && <button className="btn primary wide" disabled={running} onClick={() => run(backend, intent, current?.record.id ?? null, message || suggested)}>Run changes</button>}
-    </aside>
+  const runNow = () => run(backend, intent, current?.record.id ?? null, message || suggested)
+  const previewNote = pv && dirty && !pv.matches && (
+    <div className="note">
+      {PREVIEW_LIMIT} <button className="link-btn" onClick={pv.reset}>Back to the nearest preset</button>
+    </div>
   )
 
   return (
@@ -220,20 +229,12 @@ export default function App() {
       <header className="toolbar">
         <span className="brand" title="Building-as-Code">BaC</span>
         <input className="project-name" value={intent.project.name} onChange={(e) => setProject((p) => { p.name = e.target.value })} aria-label="Project name" />
-        <select value={intent.project.code} disabled={!!previewForm} onChange={(e) => setProject((p) => { p.code = e.target.value })} aria-label="Code">
+        <select value={intent.project.code} disabled={!!pv} onChange={(e) => setProject((p) => { p.code = e.target.value })} aria-label="Code">
           <option value="NTC2018">NTC 2018</option>
           <option value="EC">Eurocodes</option>
         </select>
-        <select value={intent.geotech.approach} disabled={!!previewForm} onChange={(e) => setProject((_, g) => { g.approach = e.target.value })} aria-label="Geotechnical approach">
-          <option value="NTC2018">NTC 2018 A2</option>
-          <option value="EC7-DA1">EC7 DA1</option>
-          <option value="EC7-DA2">EC7 DA2</option>
-          <option value="EC7-DA3">EC7 DA3</option>
-          <option value="ASD">Allowable stress</option>
-        </select>
         <Sep />
-        <ToolButton primary icon={Icon.play} label={running ? 'Running…' : dirty ? 'Run changes' : 'Run'} disabled={running}
-          onClick={() => run(backend, intent, current?.record.id ?? null, message || suggested)} />
+        <ToolButton primary icon={Icon.play} label={running ? 'Running…' : dirty ? 'Run changes' : 'Run'} disabled={running} onClick={runNow} />
         <input className="note-input" value={message} onChange={(e) => setMessage(e.target.value)} placeholder={suggested} aria-label="Change note" title="Change note for this run" />
         <Sep />
         <ToolButton icon={Icon.pipeline} label="Pipeline" active={view === 'stage'} onClick={() => setView('stage')} />
@@ -264,47 +265,38 @@ export default function App() {
             </section>
           )}
 
+          {view === 'stage' && stage !== 'mep' && stage !== 'render' && previewNote}
+
           {view === 'stage' && stage === 'gis' && (
-            <div className="stage">
-              {inputs('gis')}
-              <section className="panel out">
-                <h2>Site and ground</h2>
-                {b ? <SiteView bundle={b} /> : <p className="muted">Run the engine to see the site results.</p>}
-              </section>
-            </div>
+            <SiteStage backend={backend} intent={intent} onChange={setIntent} bundle={b} preview={pv?.site} />
           )}
 
           {view === 'stage' && stage === 'architecture' && (
-            <div className="stage">
-              {inputs('architecture')}
-              <section className="panel out">
-                <h2>Grid and storeys</h2>
-                <p className="muted small">The architecture compiler is not built yet: the grid and storeys are set by hand and drawn here as you edit them.</p>
-                <div className="arch-grid">
-                  <figure><Plan intent={intent} bundle={b} /></figure>
-                  <figure><Section intent={intent} /></figure>
-                </div>
-              </section>
-            </div>
+            <ArchStage intent={intent} onChange={setIntent} preview={pv?.arch} />
           )}
 
           {view === 'stage' && stage === 'structural' && (
             <div className="stage">
-              {inputs('structural')}
+              <aside className="panel inputs">
+                {pv && <p className="note">Preview: the presets switch between results computed in advance. Every input is editable in the live app.</p>}
+                <StructureForm intent={intent} onChange={setIntent} preview={pv?.structure} />
+                {dirty && <button className="btn primary wide" disabled={running} onClick={runNow}>Run changes</button>}
+              </aside>
               <section className="panel out struct">
                 {tot && (
                   <div className="figures">
-                    <div><span>Checks</span><b>{tot.total}</b><small>{sum!.geotech.total} geotechnical · {sum!.structure.total} structural</small></div>
+                    <div><span>Checks</span><b>{tot.total}</b><small>{b!.summary.architecture.total} architecture · {b!.summary.structure.total} structural</small></div>
                     <div><span>Fail</span><b className={tot.fail ? 'fail' : 'pass'}>{tot.fail}</b><small>{tot.fail ? 'must be fixed before sign-off' : 'nothing failing'}</small></div>
                     <div><span>Review</span><b className="review">{tot.review}</b><small>engineer judgement needed</small></div>
                     <div><span>Highest utilisation</span><b className={(gov?.utilisation ?? 0) > 1 ? 'fail' : ''}>{gov?.utilisation?.toFixed(2) ?? '—'}</b><small>{gov ? `${gov.title.split('(')[0].trim()} · ${gov.element}` : ''}</small></div>
                   </div>
                 )}
                 <nav className="tabs">
-                  {(['model', 'checks', 'report'] as StructTab[]).map((t) => (
+                  {(['model', 'checks', 'foundations', 'report'] as StructTab[]).map((t) => (
                     <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-                      {{ model: '3D model', checks: 'Checks', report: 'Report' }[t]}
+                      {{ model: '3D model', checks: 'Checks', foundations: 'Foundations', report: 'Report' }[t]}
                       {t === 'checks' && tot && <span className="count">{tot.total}</span>}
+                      {t === 'foundations' && b && <span className="count">{b.model.footings.length}</span>}
                     </button>
                   ))}
                 </nav>
@@ -316,6 +308,7 @@ export default function App() {
                       <>
                         {tab === 'model' && <Viewer3D bundle={b} selected={selected} onSelect={setSelected} />}
                         {tab === 'checks' && <ChecksTable checks={b.checks} selected={selected} onSelect={setSelected} />}
+                        {tab === 'foundations' && <Foundations bundle={b} intent={intent} onChange={pv ? undefined : setIntent} />}
                         {tab === 'report' && <Report md={b.report_md} onDownload={backend.mode === 'live' ? download : undefined} />}
                       </>
                     )}
