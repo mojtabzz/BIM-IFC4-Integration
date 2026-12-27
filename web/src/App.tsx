@@ -103,6 +103,39 @@ export default function App() {
     }
   }, [author, refreshRuns])
 
+  /** First visit to the preview: a baseline run, and one change proposed by an AI agent over MCP. */
+  const seedPreview = async (b: Backend, base: Intent) => {
+    setRunning(true)
+    try {
+      const first = await b.run(base, null, 'Baseline: sample brief', 'You')
+      const proposal: Intent = JSON.parse(JSON.stringify(base))
+      proposal.site.seismic.ag_g = 0.25
+      await b.run(proposal, first.record.id, `Proposed via MCP: check the design for a higher seismic zone (ag ${base.site.seismic.ag_g} → 0.25 g)`, 'Claude (MCP agent)')
+      setCurrent({ ...first, signature: null, intact: true })
+      await refreshRuns(b)
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  const [notice, setNotice] = useState('')
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(''), 6000)
+    return () => clearTimeout(t)
+  }, [notice])
+  const exportIfc = () => {
+    if (!current) return
+    if (!backend?.ifcUrl) {
+      setNotice('IFC 4.3 export runs on the live engine: start the API and the web app (see the README) to download the model with its checks on every element.')
+      return
+    }
+    const a = document.createElement('a')
+    a.href = backend.ifcUrl(current.record.id)
+    a.download = ''
+    a.click()
+  }
+
   useEffect(() => {
     makeBackend()
       .then(async (b) => {
@@ -117,7 +150,7 @@ export default function App() {
           setIntent(r.bundle.intent)
         } else {
           setIntent(base)
-          if (b.mode === 'preview') await run(b, base, null, 'Baseline: sample brief')
+          if (b.mode === 'preview') await seedPreview(b, base)
         }
       })
       .catch((e) => setFatal(String(e)))
@@ -206,6 +239,7 @@ export default function App() {
         <ToolButton icon={Icon.pipeline} label="Pipeline" active={view === 'stage'} onClick={() => setView('stage')} />
         <ToolButton icon={Icon.history} label={`Runs and sign-off (${runs.length})`} active={view === 'runs'} onClick={() => setView('runs')} />
         <ToolButton icon={Icon.report} label="Calculation report" onClick={() => { go('structural'); setTab('report') }} disabled={!b} />
+        <ToolButton icon={Icon.ifc} label={backend.ifcUrl ? 'Export IFC 4.3 model' : 'Export IFC 4.3 model (live engine only)'} onClick={exportIfc} disabled={!current} />
         {backend instanceof PreviewBackend && (
           <ToolButton icon={Icon.reset} label="Clear preview history" onClick={() => { backend.reset(); location.reload() }} />
         )}
@@ -220,6 +254,7 @@ export default function App() {
             <Pipeline stages={stages} active={view === 'stage' ? stage : ('' as StageId)} onOpen={go} />
           </div>
 
+          {notice && <div className="notice" role="status">{notice}<button className="link-btn" onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}
           {errors.length > 0 && <div className="errors"><b>The engine did not run.</b><ul>{errors.map((e) => <li key={e}>{e}</li>)}</ul></div>}
 
           {view === 'runs' && current && (

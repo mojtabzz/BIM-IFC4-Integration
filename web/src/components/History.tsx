@@ -72,6 +72,7 @@ export default function History({ backend, runs, current, onOpen, onSigned }: Pr
                   {c.fail > 0 ? <span className="pill fail">{c.fail} fail</span> : <span className="pill pass">0 fail</span>}
                   <span className="pill review">{c.review} review</span>
                   {r.signed && <span className="pill signed">signed</span>}
+                  {isAgent(r.author) && <span className="pill agent" title="Run made by an AI agent through the MCP server. Agents cannot sign.">AI agent</span>}
                   <span className="cmp">
                     <label><input type="radio" name="a" checked={a === r.id} onChange={() => setA(r.id)} /> A</label>
                     <label><input type="radio" name="b" checked={b === r.id} onChange={() => setB(r.id)} /> B</label>
@@ -238,3 +239,5 @@ function SignPanel({ backend, current, onSigned }: { backend: Backend; current: 
     </div>
   )
 }
+
+const isAgent = (author: string) => /\b(agent|mcp)\b/i.test(author)

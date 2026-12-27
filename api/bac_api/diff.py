@@ -43,6 +43,8 @@ def diff(a: dict, b: dict) -> dict:
             util.append({"id": cid, "element": y["element"], "title": y["title"],
                          "before": x["utilisation"], "after": y["utilisation"]})
     util.sort(key=lambda r: -abs(r["after"] - r["before"]))
+    # what a reviewer must see first: new failures, then fixed failures, then the rest
+    changed.sort(key=lambda r: 0 if r["after"] == "fail" else 1 if r["before"] == "fail" else 2)
 
     fa = {f["id"]: f for f in a["model"]["footings"]}
     fb = {f["id"]: f for f in b["model"]["footings"]}

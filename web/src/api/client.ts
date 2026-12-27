@@ -29,6 +29,8 @@ export interface Backend {
   get(id: string): Promise<{ record: RunRecord; bundle: Bundle; signature: Signature | null; intact: boolean }>
   diff(a: string, b: string): Promise<Diff>
   sign(id: string, body: SignBody): Promise<Signature>
+  /** Download address of the run's IFC 4.3 model; the static preview has no engine to write one. */
+  ifcUrl?(id: string): string
   axes?: PreviewAxes
 }
 
@@ -57,6 +59,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 export class LiveBackend implements Backend {
   mode = 'live' as const
+  ifcUrl(id: string) {
+    return `/api/runs/${encodeURIComponent(id)}/model.ifc`
+  }
   examples() {
     return call<Example[]>('/api/examples')
   }
@@ -121,7 +126,7 @@ async function inflate(buf: ArrayBuffer): Promise<string> {
   return new Response(stream).text()
 }
 
-const LS_KEY = 'bac-preview-history-v1'
+const LS_KEY = 'bac-preview-history-v2'
 
 interface Stored {
   records: RunRecord[]

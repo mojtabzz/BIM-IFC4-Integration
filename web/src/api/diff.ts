@@ -38,6 +38,9 @@ export function diffBundles(a: Bundle, b: Bundle): Diff {
     }
   }
   utilisation_changes.sort((p, q) => Math.abs(q.after - q.before) - Math.abs(p.after - p.before))
+  // what a reviewer must see first: new failures, then fixed failures, then the rest (stable sort keeps id order)
+  const urgency = (r: { before: string; after: string }) => (r.after === 'fail' ? 0 : r.before === 'fail' ? 1 : 2)
+  result_changes.sort((p, q) => urgency(p) - urgency(q))
 
   const fA = new Map(a.model.footings.map((f) => [f.id, f]))
   const footing_changes = b.model.footings
