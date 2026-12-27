@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { centroid, lonlatToEnu, enuToLonlat, type Pt } from '../geo'
 
 export interface Candidate { id: string; ring: Pt[]; label: string; kind: 'building' | 'parcel' }
+export type Basemap = 'osm' | 'carto' | 'none'
+const ATTRIBUTION: Record<Basemap, string> = { osm: '© OpenStreetMap contributors', carto: '© OpenStreetMap contributors © CARTO', none: '' }
 
 interface Props {
   origin: { lon: number; lat: number }
@@ -21,12 +23,12 @@ interface Props {
   drawing?: Pt[] | null
   onDraw?: (p: Pt) => void
   onFinish?: () => void
-  basemap?: boolean
+  basemap?: Basemap
 }
 
 const W = 860, H = 560
 
-function tilesFor(bbox: [number, number, number, number], origin: { lon: number; lat: number }, span: number) {
+function tilesFor(bbox: [number, number, number, number], origin: { lon: number; lat: number }, span: number, map: Basemap) {
   const mpp = span / W
   const z = Math.max(14, Math.min(19, Math.round(Math.log2((156543.03 * Math.cos((origin.lat * Math.PI) / 180)) / mpp))))
   const n = 2 ** z
@@ -43,7 +45,8 @@ function tilesFor(bbox: [number, number, number, number], origin: { lon: number;
     for (let y = ay; y <= by; y++) {
       const [[ex0, ey0], [ex1, ey1]] = lonlatToEnu([[lonOf(x), latOf(y)], [lonOf(x + 1), latOf(y + 1)]], origin.lon, origin.lat)
       const s = 'abcd'[(x + y) % 4]
-      out.push({ key: `${z}/${x}/${y}`, href: `https://${s}.basemaps.cartocdn.com/light_all/${z}/${x}/${y}.png`, x: ex0, y: -ey0, w: ex1 - ex0, h: ey0 - ey1 })
+      const href = map === 'osm' ? `https://tile.openstreetmap.org/${z}/${x}/${y}.png` : `https://${s}.basemaps.cartocdn.com/light_all/${z}/${x}/${y}.png`
+      out.push({ key: `${map}/${z}/${x}/${y}`, href, x: ex0, y: -ey0, w: ex1 - ex0, h: ey0 - ey1 })
     }
   }
   return out
@@ -80,7 +83,8 @@ export default function SitePlan(p: Props) {
   }
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null)
 
-  const tiles = p.basemap ? tilesFor([vb[0], -vb[1] - vb[3], vb[0] + vb[2], -vb[1]], p.origin, view.span) : []
+  const map = p.basemap ?? 'none'
+  const tiles = map !== 'none' ? tilesFor([vb[0], -vb[1] - vb[3], vb[0] + vb[2], -vb[1]], p.origin, view.span, map) : []
   const sb = p.setbacks
   const edgeD = (i: number) => sb?.edges?.[String(i)] ?? sb?.default ?? 0
 
@@ -159,7 +163,7 @@ export default function SitePlan(p: Props) {
             </g>
           )
         })()}
-        {p.basemap && <text x={vb[0] + vb[2] - px * 8} y={vb[1] + vb[3] - px * 6} fontSize={px * 9} textAnchor="end" fill="#555">© OpenStreetMap contributors © CARTO</text>}
+        {map !== 'none' && <text x={vb[0] + vb[2] - px * 8} y={vb[1] + vb[3] - px * 6} fontSize={px * 9} textAnchor="end" fill="#555">{ATTRIBUTION[map]}</text>}
       </svg>
     </div>
   )

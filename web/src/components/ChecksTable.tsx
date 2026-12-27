@@ -10,7 +10,7 @@ interface Props {
 
 type SortKey = 'utilisation' | 'element' | 'rule' | 'result'
 const RANK: Record<Result, number> = { fail: 0, review: 1, pass: 2 }
-const STAGE: Record<string, string> = { S2: 'Geotechnics', S4: 'Structure' }
+const STAGE: Record<string, string> = { A1: 'Architecture', G1: 'Site geotechnics', G2: 'Footings', S2: 'Geotechnics', S4: 'Structure' }
 
 export default function ChecksTable({ checks, selected, onSelect }: Props) {
   const [result, setResult] = useState<Result | 'all'>('all')

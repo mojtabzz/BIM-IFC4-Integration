@@ -177,9 +177,14 @@ def foundation_view(G: RunGeometry) -> View:
         pts = _rect_pts(x, y, e.props["b"], e.props["h"])
         _hatch(v, "A-HATCH", pts)
         _poly(v, "S-COLS", pts)
+    fts = G.bundle["model"]["footings"]
+    verified = fts and all(f.get("verified") for f in fts)
+    geo = G.bundle.get("geotech") or {}
     _text(v, "A-ANNO", (min(G.grid["x"]), min(G.grid["y"]) - 5.0),
-          "Footings sized by the user: modelled, not verified. Founding depth and actions in the schedule; "
-          "verify bearing, sliding and settlement with the geotechnical engineer.", 2.0, "ml")
+          (f"Footings sized by the user and verified against the soil profile ({geo.get('approach', '')}): bearing, sliding, "
+           f"eccentricity, settlement (max {max((f.get('settlement_mm') or 0) for f in fts):.0f} mm). See the schedule."
+           if verified else "Footings sized by the user, not verified: no soil profile. Founding depth and actions in the "
+           "schedule; verify bearing, sliding and settlement with the geotechnical engineer."), 2.0, "ml")
     return v
 
 

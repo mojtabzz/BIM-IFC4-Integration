@@ -240,8 +240,11 @@ class _Writer:
                     "Qto_FootingBaseQuantities": {"Length": ft["L"], "Width": ft["B"], "Height": ft["t"],
                                                   "GrossVolume": ft["B"] * ft["L"] * ft["t"]},
                     "BaC_Foundation": {"FoundingDepth": ft["D"], "DesignAxialLoadKN": ft.get("N_design"),
-                                       "DesignPressureKPa": ft.get("q_design_kPa"), "VerifiedByPlatform": False,
-                                       "Note": "Sized by the user; verify with the geotechnical engineer"},
+                                       "DesignPressureKPa": ft.get("q_design_kPa"),
+                                       "CharacteristicPressureKPa": ft.get("q_char"), "SettlementMm": ft.get("settlement_mm"),
+                                       "VerifiedByPlatform": bool(ft.get("verified")),
+                                       "Note": "Sized by the user; bearing, sliding and settlement verified against the soil profile"
+                                       if ft.get("verified") else "Sized by the user; no soil profile: verify with the geotechnical engineer"},
                     "BaC_Verification": self.verification(e.id)}
         if e.kind == "slab":
             from shapely.geometry import Polygon

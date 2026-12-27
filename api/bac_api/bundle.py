@@ -50,7 +50,7 @@ def build(intent: dict, run: dict) -> dict:
     from aecpipe.architecture import buildable_area, frame_to_enu, levels
 
     R, m = run["results"], run["model"]
-    checks = [_check_dict(c) for c in run["checks_arch"] + run["checks_str"]]
+    checks = [_check_dict(c) for c in run["checks_arch"] + run.get("checks_geo", []) + run["checks_str"]]
     status = _element_status(checks)
     sp = m.spec
     gx, gy = sp["grid_x"], sp["grid_y"]
@@ -64,7 +64,9 @@ def build(intent: dict, run: dict) -> dict:
                         "b": mem.section.b, "h": mem.section.h, "section": mem.section.name,
                         "grid": mem.grid, "util": st.get("util"), "result": st.get("result", "pass")})
 
-    footings = [{**f, "util": None, "result": "review"} for f in run["footings"]]
+    footings = [{**f, "util": status.get(f["id"], {}).get("util"),
+                 "result": status.get(f["id"], {}).get("result", "pass") if f.get("verified") else "review"}
+                for f in run["footings"]]
     slab_t = sp.get("slab_thickness", 0.2)
     slabs = [{"id": p.label, "level": p.level, "z": m.levels[p.level][1], "x0": p.x0, "x1": p.x1,
               "y0": p.y0, "y1": p.y1, "t": slab_t} for p in m.panels]
@@ -83,7 +85,8 @@ def build(intent: dict, run: dict) -> dict:
     frame = A.get("frame", {})
     site = {"ground_category": R["site"]["ground_category"], "topography": R["site"]["topography"],
             "ST": R["site"]["ST"], "spectrum": R["site"]["spectrum"], "origin": S["origin"],
-            "address": S.get("address", ""), "source": S.get("source", {"kind": "drawn"})}
+            "address": S.get("address", ""), "source": S.get("source", {"kind": "drawn"}),
+            "ground": R["site"].get("ground")}
     if S.get("boundary"):
         bld = buildable_area(S["boundary"], S.get("setbacks"))
         site["boundary"] = S["boundary"]
@@ -92,7 +95,7 @@ def build(intent: dict, run: dict) -> dict:
                     "footprint_enu": [[round(x, 3), round(y, 3)] for x, y in frame_to_enu(A["footprint"], frame)],
                     "storeys": A["storeys"], "levels": levels(A["storeys"]), "cores": A.get("cores", []),
                     "bays": sp["bays"], "metrics": run["metrics"]}
-    counts = {k: R["summary"]["architecture"][k] + R["summary"]["structure"][k] for k in ("total", "pass", "review", "fail")}
+    counts = {k: sum(R["summary"][s][k] for s in R["summary"]) for k in ("total", "pass", "review", "fail")}
     bundle = {
         "schema": SCHEMA,
         "intent": intent,
@@ -106,6 +109,7 @@ def build(intent: dict, run: dict) -> dict:
                   "levels": [{"name": n, "z": z} for n, z in m.levels],
                   "members": members, "footings": footings, "slabs": slabs, "storeys": storeys},
         "reactions": run["reactions"],
+        "geotech": R.get("geotech"),
         "design": R["design"],
         "checks": checks,
         "report_md": run["report_md"],

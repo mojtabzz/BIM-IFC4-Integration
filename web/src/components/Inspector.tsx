@@ -49,7 +49,7 @@ export default function Inspector({ bundle, selected, onSelect }: Props) {
       )}
       {fnd && (
         <>
-          <div className="sub">Pad footing under grid {fnd.grid}: sized by you, not verified here</div>
+          <div className="sub">Pad footing under grid {fnd.grid}: sized by you, {fnd.verified ? 'verified against the soil profile' : 'not verified (no soil profile)'}</div>
           <dl className="kv">
             <dt>Plan</dt><dd>{fnd.B.toFixed(2)} × {fnd.L.toFixed(2)} m</dd>
             <dt>Thickness</dt><dd>{fnd.t.toFixed(2)} m</dd>
@@ -57,6 +57,7 @@ export default function Inspector({ bundle, selected, onSelect }: Props) {
             <dt>Design N (max)</dt><dd>{fnd.N_design.toFixed(0)} kN</dd>
             <dt>N / area</dt><dd>{fnd.q_design_kPa?.toFixed(0) ?? '—'} kPa</dd>
             <dt>Concrete</dt><dd>{fnd.concrete}</dd>
+            {fnd.verified && <><dt>Settlement</dt><dd>{fnd.settlement_mm?.toFixed(1)} mm</dd><dt>q characteristic</dt><dd>{fnd.q_char?.toFixed(0)} kPa</dd></>}
           </dl>
         </>
       )}
@@ -93,7 +94,7 @@ function Overview({ bundle, onSelect }: { bundle: Bundle; onSelect: (id: string)
       <h3>Run overview</h3>
       <div className="sub">{bundle.intent.project.type}</div>
       <dl className="kv">
-        <dt>Ground category</dt><dd>{s.ground_category} (input)</dd>
+        <dt>Ground category</dt><dd>{s.ground_category} {s.ground?.vs_eq && s.ground.category === s.ground_category ? `(soil, Vs,eq ${s.ground.vs_eq})` : '(input)'}</dd>
         <dt>Topography</dt><dd>{s.topography} · ST {s.ST}</dd>
         <dt>Spectrum S · TC</dt><dd>{Number(s.spectrum.S).toFixed(2)} · {Number(s.spectrum.TC).toFixed(2)} s</dd>
         <dt>T1, fixed supports</dt><dd>X {bundle.modal.T1.X.toFixed(2)} s · Y {bundle.modal.T1.Y.toFixed(2)} s</dd>

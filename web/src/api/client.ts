@@ -2,7 +2,7 @@
 //  - LiveBackend talks to the FastAPI server (/api), which runs the engine for any intent.
 //  - PreviewBackend serves results precomputed for a grid of variants, so the app can run as a
 //    static page. History, diff and sign-off then run in the browser with the same rules as the API.
-import type { Bundle, CartoFeature, Diff, GeocodeHit, Intent, RunRecord, RunResponse, Signature, SignBody, SiteConfig } from './types'
+import type { Bundle, Diff, GeocodeHit, Intent, RunRecord, RunResponse, Signature, SignBody, SiteApi, SiteConfig, SiteFeature, SoilProfile } from './types'
 import { diffBundles } from './diff'
 import { canonical, sha256 } from './hash'
 
@@ -15,7 +15,7 @@ export interface Example {
 export interface PreviewAxes {
   storeys: number[]
   ag_g: number[]
-  ground: string[]
+  soil: { id: string; name: string }[]
   column: number[]
 }
 
@@ -35,9 +35,9 @@ export interface Backend {
   exportUrl?(id: string, fmt: string): string
   exportCatalogue(): Promise<ExportFormat[]>
   siteConfig(): Promise<SiteConfig>
-  geocode(address: string, country?: string): Promise<GeocodeHit[]>
-  buildings(lon: number, lat: number, radius?: number): Promise<CartoFeature[]>
-  parcels(lon: number, lat: number, radius?: number): Promise<CartoFeature[]>
+  geocode(address: string, country?: string, source?: SiteApi): Promise<GeocodeHit[]>
+  buildings(lon: number, lat: number, radius?: number, source?: SiteApi): Promise<SiteFeature[]>
+  parcels(lon: number, lat: number, radius?: number, source?: SiteApi): Promise<SiteFeature[]>
   axes?: PreviewAxes
 }
 
@@ -91,14 +91,14 @@ export class LiveBackend implements Backend {
   exportCatalogue() {
     return call<ExportFormat[]>('/api/exports')
   }
-  geocode(address: string, country = '') {
-    return call<GeocodeHit[]>(`/api/site/geocode?${q({ address, country })}`)
+  geocode(address: string, country = '', source: SiteApi = 'osm') {
+    return call<GeocodeHit[]>(`/api/site/geocode?${q({ address, country, source })}`)
   }
-  buildings(lon: number, lat: number, radius = 80) {
-    return call<CartoFeature[]>(`/api/site/buildings?${q({ lon, lat, radius })}`)
+  buildings(lon: number, lat: number, radius = 80, source: SiteApi = 'osm') {
+    return call<SiteFeature[]>(`/api/site/buildings?${q({ lon, lat, radius, source })}`)
   }
-  parcels(lon: number, lat: number, radius = 40) {
-    return call<CartoFeature[]>(`/api/site/parcels?${q({ lon, lat, radius })}`)
+  parcels(lon: number, lat: number, radius = 40, source: SiteApi = 'osm') {
+    return call<SiteFeature[]>(`/api/site/parcels?${q({ lon, lat, radius, source })}`)
   }
   examples() {
     return call<Example[]>('/api/examples')
@@ -131,15 +131,16 @@ export class LiveBackend implements Backend {
 interface Manifest {
   base: Intent
   axes: PreviewAxes
+  soils: Record<string, SoilProfile>
   variants: Record<string, string> // key -> file
 }
 
-export function variantKey(storeys: number, ag: number, ground: string, column: number) {
-  return `s${storeys}-a${ag.toFixed(2)}-g${ground}-c${column.toFixed(2)}`
+export function variantKey(storeys: number, ag: number, soil: string, column: number) {
+  return `s${storeys}-a${ag.toFixed(2)}-${soil}-c${column.toFixed(2)}`
 }
 
 // Rebuild an intent from the preview axes, the same way preview/make_variants.py does.
-export function variantIntent(base: Intent, storeys: number, ag: number, ground: string, column: number, name?: string): Intent {
+export function variantIntent(base: Intent, storeys: number, ag: number, soil: string, column: number, name?: string, soils?: Record<string, SoilProfile>): Intent {
   const P: Intent = JSON.parse(JSON.stringify(base))
   const lower = Math.ceil(storeys / 2)
   P.project.name = name ?? P.project.name
@@ -149,14 +150,15 @@ export function variantIntent(base: Intent, storeys: number, ag: number, ground:
   P.structure.columns = [{ storeys: [1, lower], b: column, h: column }]
   if (storeys > lower) P.structure.columns.push({ storeys: [lower + 1, storeys], b: +(column - 0.1).toFixed(2), h: +(column - 0.1).toFixed(2) })
   P.site.seismic.ag_g = ag
-  P.site.ground_category = ground
+  if (soils?.[soil]) P.site.soil = JSON.parse(JSON.stringify(soils[soil]))
+  P.site.ground_category = 'auto'
   P.project.type = `${storeys}-storey RC moment frame, residential`
   return P
 }
 
-export const PREVIEW_LIMIT = 'The preview has engine results for the presets only: storeys, seismic zone, ground category and column size. ' +
+export const PREVIEW_LIMIT = 'The preview has engine results for the presets only: storeys, seismic zone, soil profile and column size. ' +
   'Edits to the site, footprint, grid, cores or other inputs need the live engine; the planning checks still update as you edit.'
-const CARTO_LIVE = 'CARTO lookups run on the live API, which holds your CARTO token. In the preview, draw the plot or upload a file.'
+const CARTO_LIVE = 'OpenStreetMap and CARTO lookups run on the live API. In the preview, draw the plot or upload a file.'
 
 async function inflate(buf: ArrayBuffer): Promise<string> {
   const ds = new DecompressionStream('gzip')
@@ -217,10 +219,11 @@ export class PreviewBackend implements Backend {
     const n = intent.architecture.storeys.length
     const ag = intent.site.seismic.ag_g
     const col = intent.structure.columns[0]?.b ?? 0
-    const g = intent.site.ground_category
-    const key = variantKey(n, ag, g, col)
+    const soil = Object.keys(m.soils ?? {}).find((k) => canonical(m.soils[k]) === canonical(intent.site.soil))
+    if (!soil) return null
+    const key = variantKey(n, ag, soil, col)
     if (!m.variants[key]) return null
-    const expect = variantIntent(m.base, n, ag, g, col, intent.project.name)
+    const expect = variantIntent(m.base, n, ag, soil, col, intent.project.name, m.soils)
     return canonical(expect) === canonical(intent) ? key : null
   }
 
@@ -268,16 +271,24 @@ export class PreviewBackend implements Backend {
     return EXPORT_FORMATS.map(([fmt, label, group]) => ({ fmt, label, group, ext: '', available: false, note: 'runs on the live engine' }))
   }
   async siteConfig(): Promise<SiteConfig> {
-    return { carto: { configured: false, connection: '', buildings_table: null, parcels: false } }
+    return {
+      osm: { configured: false, nominatim: '', overpass: '', contact_set: false, attribution: '© OpenStreetMap contributors (ODbL)' },
+      carto: { configured: false, connection: '', buildings_table: null, parcels: false },
+    }
   }
   async geocode(): Promise<GeocodeHit[]> {
     throw new ApiError([CARTO_LIVE])
   }
-  async buildings(): Promise<CartoFeature[]> {
+  async buildings(): Promise<SiteFeature[]> {
     throw new ApiError([CARTO_LIVE])
   }
-  async parcels(): Promise<CartoFeature[]> {
+  async parcels(): Promise<SiteFeature[]> {
     throw new ApiError([CARTO_LIVE])
+  }
+
+  /** The soil profiles the preset variants use. */
+  get soils(): Record<string, SoilProfile> {
+    return this.manifest.soils ?? {}
   }
 
   async run(intent: Intent, parent: string | null, message: string, author: string): Promise<RunResponse> {

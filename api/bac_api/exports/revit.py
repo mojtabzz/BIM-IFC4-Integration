@@ -52,7 +52,8 @@ def model(G: RunGeometry, record: dict | None = None) -> dict:
                       **({"core": e.props["core"]} if e.kind == "core-wall" else {})})
     footings = [{"id": f["id"], "grid": f["grid"], "x": f["x"], "y": f["y"], "B": f["B"], "L": f["L"], "t": f["t"],
                  "top_elevation": round(-f["D"] + f["t"], 4), "material": f.get("concrete", "C25/30"),
-                 "N_design_kN": f.get("N_design"), "verified": False} for f in G.bundle["model"]["footings"]]
+                 "N_design_kN": f.get("N_design"), "settlement_mm": f.get("settlement_mm"), "result": f.get("result"), "utilisation": f.get("util"),
+                 "verified": bool(f.get("verified"))} for f in G.bundle["model"]["footings"]]
     rooms = []
     from shapely.geometry import Polygon
     for e in G.by_kind("space"):
@@ -69,7 +70,8 @@ def model(G: RunGeometry, record: dict | None = None) -> dict:
         "materials": sorted({St.get("concrete", "C30/37"), (St.get("footings") or {}).get("concrete", "C25/30")}),
         "levels": lv, "grids": grids, "columns": cols, "beams": beams, "floors": floors, "walls": walls,
         "footings": footings, "rooms": rooms,
-        "notes": ["Footings are sized by the user and not verified by the platform.",
+        "notes": ["Footings are sized by the user" + (" and verified against the soil profile." if all(
+                      f.get("verified") for f in G.bundle["model"]["footings"]) else "; no soil profile, so not verified."),
                   "Cores are architectural walls, not shear walls, in this model."],
     }
 

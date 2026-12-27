@@ -34,6 +34,7 @@ function describeChanges(before: Intent | undefined, after: Intent): string {
   if (n0 !== n1) parts.push(`${n0} → ${n1} storeys`)
   if (before.site.seismic.ag_g !== after.site.seismic.ag_g) parts.push(`ag ${before.site.seismic.ag_g} → ${after.site.seismic.ag_g}`)
   if (before.site.ground_category !== after.site.ground_category) parts.push(`ground ${before.site.ground_category} → ${after.site.ground_category}`)
+  if (canonical(before.site.soil) !== canonical(after.site.soil)) parts.push(before.site.soil && after.site.soil ? 'soil profile changed' : after.site.soil ? 'soil profile added' : 'soil profile removed')
   if (canonical(before.site.boundary) !== canonical(after.site.boundary)) parts.push(`new plot (${after.site.source.kind})`)
   if (canonical(before.architecture.footprint) !== canonical(after.architecture.footprint)) parts.push('footprint reshaped')
   if (canonical(before.architecture.grid) !== canonical(after.architecture.grid)) parts.push('grid moved')
@@ -161,13 +162,14 @@ export default function App() {
   const pv = useMemo(() => {
     if (!(backend instanceof PreviewBackend) || !backend.axes || !intent) return undefined
     const base = backend.baseIntent
-    const cur = (i: Intent) => ({ n: i.architecture.storeys.length, ag: i.site.seismic.ag_g, g: i.site.ground_category, col: i.structure.columns[0]?.b ?? 0.5 })
-    const c = cur(intent)
-    const go = (n = c.n, ag = c.ag, g = c.g, col = c.col) => setIntent(variantIntent(base, n, ag, g, col, intent.project.name))
+    const soils = backend.soils
+    const soilId = Object.keys(soils).find((k) => canonical(soils[k]) === canonical(intent.site.soil)) ?? null
+    const c = { n: intent.architecture.storeys.length, ag: intent.site.seismic.ag_g, g: soilId ?? backend.axes.soil[0].id, col: intent.structure.columns[0]?.b ?? 0.5 }
+    const go = (n = c.n, ag = c.ag, g = c.g, col = c.col) => setIntent(variantIntent(base, n, ag, g, col, intent.project.name, soils))
     return {
       axes: backend.axes,
       matches: !!backend.matchVariant(intent),
-      site: { axes: backend.axes, pick: (ag: number, g: string) => go(c.n, ag, g) },
+      site: { axes: backend.axes, pick: (ag: number, g: string) => go(c.n, ag, g), soil: soilId },
       arch: { axes: backend.axes, pick: (n: number) => go(n) },
       structure: { axes: backend.axes, pick: (col: number) => go(c.n, c.ag, c.g, col) },
       reset: () => go(),
@@ -182,11 +184,12 @@ export default function App() {
   const b = current?.bundle
   const tot = b?.counts
   const gov = b ? governing(b.checks) : null
-  const siteChecks = aChecks.filter((c) => ['ARCH-SETBACK', 'ARCH-COVERAGE', 'ARCH-FAR', 'ARCH-HEIGHT'].includes(c.rule))
+  const siteChecks = [...aChecks.filter((c) => ['ARCH-SETBACK', 'ARCH-COVERAGE', 'ARCH-FAR', 'ARCH-HEIGHT'].includes(c.rule)),
+    ...(b ? b.checks.filter((c) => c.stage === 'G1') : [])]
   const M = metrics!
 
   const stages: StageStatus[] = [
-    { id: 'gis', name: 'GIS', built: true, line: `${M.plot_m2 ? `plot ${M.plot_m2.toFixed(0)} m²` : 'no plot'} · ag ${intent.site.seismic.ag_g} g`, result: worst(siteChecks.map((c) => c.result)) },
+    { id: 'gis', name: 'GIS', built: true, line: `${M.plot_m2 ? `${M.plot_m2.toFixed(0)} m² plot` : 'no plot'} · ground ${b?.site.ground_category ?? (intent.site.ground_category === 'auto' ? '…' : intent.site.ground_category)}`, result: worst(siteChecks.map((c) => c.result)) },
     { id: 'architecture', name: 'Architecture', built: true, line: `${M.storeys} storeys · ${M.gfa_m2.toFixed(0)} m² GFA`, result: worst(aChecks.map((c) => c.result)) },
     { id: 'structural', name: 'Structural', built: true, line: tot ? `${tot.total} checks · ${tot.fail} fail` : 'not run yet', result: b ? worst(b.checks.map((c) => c.result)) : 'none' },
     { id: 'mep', name: 'MEP', built: false, line: 'not built yet', result: 'none' },
@@ -277,7 +280,7 @@ export default function App() {
               <section className="panel out struct">
                 {tot && (
                   <div className="figures">
-                    <div><span>Checks</span><b>{tot.total}</b><small>{b!.summary.architecture.total} architecture · {b!.summary.structure.total} structural</small></div>
+                    <div><span>Checks</span><b>{tot.total}</b><small>{b!.summary.architecture.total} architecture · {b!.summary.geotech?.total ?? 0} geotechnical · {b!.summary.structure.total} structural</small></div>
                     <div><span>Fail</span><b className={tot.fail ? 'fail' : 'pass'}>{tot.fail}</b><small>{tot.fail ? 'must be fixed before sign-off' : 'nothing failing'}</small></div>
                     <div><span>Review</span><b className="review">{tot.review}</b><small>engineer judgement needed</small></div>
                     <div><span>Highest utilisation</span><b className={(gov?.utilisation ?? 0) > 1 ? 'fail' : ''}>{gov?.utilisation?.toFixed(2) ?? '—'}</b><small>{gov ? `${gov.title.split('(')[0].trim()} · ${gov.element}` : ''}</small></div>

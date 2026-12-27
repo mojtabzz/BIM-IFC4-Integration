@@ -22,6 +22,7 @@ from aecpipe.flow import design
 from . import __version__
 from .bundle import build
 from .carto import Carto, CartoError
+from .osm import Osm, OsmError
 from .diff import diff
 from .store import RunStore
 from .validate import CODES, GROUND, TOPOGRAPHY, validate
@@ -30,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = Path(os.environ.get("BAC_EXAMPLES", ROOT / "engine" / "examples"))
 store = RunStore(os.environ.get("BAC_DATA", ROOT / "data"))
 carto = Carto.from_env()
+osm = Osm.from_env()
 
 app = FastAPI(title="Building-as-Code API", version=__version__)
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("BAC_CORS", "http://localhost:5173").split(","),
@@ -62,39 +64,47 @@ def health():
 @app.get("/api/options")
 def options():
     from aecpipe.architecture import USES
+    from aecpipe.flow import APPROACHES
 
-    return {"codes": CODES, "ground_categories": GROUND, "topography": TOPOGRAPHY, "uses": list(USES)}
+    return {"codes": CODES, "ground_categories": GROUND, "topography": TOPOGRAPHY, "uses": list(USES),
+            "approaches": list(APPROACHES)}
 
 
-# ------------------------------------------------------------------ GIS: CARTO
-def _carto(fn, *a, **k):
+# ------------------------------------------------------------------ GIS: OpenStreetMap and CARTO
+SOURCES = ("osm", "carto")
+
+
+def _site(source: str, osm_fn: str, carto_fn: str, *a):
+    if source not in SOURCES:
+        raise HTTPException(400, {"errors": [f"source must be one of {', '.join(SOURCES)}"]})
     try:
-        return fn(*a, **k)
-    except CartoError as exc:
-        raise HTTPException(503 if not carto.configured else 502, {"errors": [str(exc)]})
+        return getattr(osm, osm_fn)(*a) if source == "osm" else getattr(carto, carto_fn)(*a)
+    except (OsmError, CartoError) as exc:
+        code = 503 if source == "carto" and not carto.configured else 502
+        raise HTTPException(code, {"errors": [str(exc)]})
 
 
 @app.get("/api/site/config")
 def site_config():
-    """Which site sources this server offers. CARTO needs CARTO_API_BASE_URL and CARTO_API_TOKEN."""
-    return {"carto": carto.status()}
+    """Site sources this server offers: OpenStreetMap always; CARTO with CARTO_API_BASE_URL and CARTO_API_TOKEN."""
+    return {"osm": osm.status(), "carto": carto.status()}
 
 
 @app.get("/api/site/geocode")
-def site_geocode(address: str, country: str = ""):
-    return _carto(carto.geocode, address, country)
+def site_geocode(address: str, country: str = "", source: str = "osm"):
+    return _site(source, "geocode", "geocode", address, country)
 
 
 @app.get("/api/site/buildings")
-def site_buildings(lon: float, lat: float, radius: float = 80.0):
-    """Existing building footprints around a point (Overture Maps through CARTO), nearest first."""
-    return _carto(carto.buildings_near, lon, lat, radius)
+def site_buildings(lon: float, lat: float, radius: float = 80.0, source: str = "osm"):
+    """Existing building outlines around a point (OpenStreetMap, or Overture Maps through CARTO), nearest first."""
+    return _site(source, "buildings_near", "buildings_near", lon, lat, radius)
 
 
 @app.get("/api/site/parcels")
-def site_parcels(lon: float, lat: float, radius: float = 40.0):
-    """Parcels around a point from the parcel table configured on the CARTO connection."""
-    return _carto(carto.parcels_near, lon, lat, radius)
+def site_parcels(lon: float, lat: float, radius: float = 40.0, source: str = "osm"):
+    """Plots around a point: OpenStreetMap land areas, or the parcel table on the CARTO connection."""
+    return _site(source, "areas_near", "parcels_near", lon, lat, radius)
 
 
 @app.get("/api/examples")

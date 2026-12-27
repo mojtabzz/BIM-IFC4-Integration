@@ -5,11 +5,40 @@ from shapely.geometry import Polygon
 
 from aecpipe import materials
 from aecpipe.architecture import USES, bays_in_footprint, grid_names
+from aecpipe.flow import APPROACHES
 
 CODES = {"NTC2018": "NTC 2018 (Italy)", "EC": "Eurocodes (EN 1990, EN 1998-1)"}
 GROUND = ("A", "B", "C", "D", "E")
 TOPOGRAPHY = ("T1", "T2", "T3", "T4")
 CORE_KINDS = ("stair", "lift", "shaft")
+SOIL_KINDS = ("fill", "granular", "cohesive", "rock")
+
+
+def _soil(e: list, soil: dict):
+    if not isinstance(soil, dict) or not isinstance(soil.get("layers"), list) or not soil["layers"]:
+        e.append("site.soil: give at least one soil layer, or remove the soil profile")
+        return
+    _num(e, "site.soil.groundwater_depth", soil.get("groundwater_depth", 99.0), 0.0, 200.0, " m")
+    total = 0.0
+    for i, L in enumerate(soil["layers"]):
+        p = f"site.soil.layers[{i}]"
+        if not str(L.get("name", "")).strip():
+            e.append(f"{p}.name: give the layer a name")
+        if L.get("kind", "granular") not in SOIL_KINDS:
+            e.append(f"{p}.kind: use one of {', '.join(SOIL_KINDS)}")
+        if _num(e, f"{p}.thickness", L.get("thickness"), 0.1, 100.0, " m"):
+            total += L["thickness"]
+        for k, lo, hi, u in (("gamma", 10, 26, " kN/m³"), ("gamma_sat", 10, 26, " kN/m³"), ("phi", 0, 50, "°"),
+                             ("c", 0, 500, " kPa"), ("E", 500, 5e6, " kPa"), ("nu", 0.0, 0.49, "")):
+            if k in L:
+                _num(e, f"{p}.{k}", L[k], lo, hi, u)
+        for k, lo, hi, u in (("cu", 5, 2000, " kPa"), ("Vs", 50, 3000, " m/s"), ("N60", 0, 100, ""), ("fines", 0, 100, " %")):
+            if L.get(k) is not None:
+                _num(e, f"{p}.{k}", L[k], lo, hi, u)
+        if L.get("kind") == "cohesive" and not L.get("cu"):
+            e.append(f"{p}.cu: a cohesive layer needs its undrained strength cu")
+    if total < 3.0:
+        e.append(f"site.soil: the profile is {total:g} m deep; give at least 3 m (better 2× the widest footing below its base)")
 
 
 def _num(errors, path, v, lo, hi, unit=""):
@@ -79,8 +108,19 @@ def validate(P: dict) -> list[str]:
         _num(e, "site.seismic.F0", sei["F0"], 2.0, 3.0)
     if "Tc_star" in sei:
         _num(e, "site.seismic.Tc_star", sei["Tc_star"], 0.1, 0.8, " s")
-    if S.get("ground_category", "C") not in GROUND:
-        e.append(f"site.ground_category: use one of {', '.join(GROUND)}")
+    gc = S.get("ground_category", "C")
+    if gc == "auto":
+        if not S.get("soil"):
+            e.append("site.ground_category: 'auto' takes it from the soil profile; add one, or choose A–E")
+    elif gc not in GROUND:
+        e.append(f"site.ground_category: use one of {', '.join(GROUND)}, or 'auto' with a soil profile")
+    if S.get("soil") is not None:
+        _soil(e, S["soil"])
+    G = S.get("geotech") or {}
+    if G.get("approach", "NTC2018") not in APPROACHES:
+        e.append(f"site.geotech.approach: use one of {', '.join(APPROACHES)}")
+    if "settlement_limit" in G:
+        _num(e, "site.geotech.settlement_limit", G["settlement_limit"], 0.005, 0.2, " m")
     if S.get("topography", "T1") not in TOPOGRAPHY:
         e.append(f"site.topography: use one of {', '.join(TOPOGRAPHY)}")
 

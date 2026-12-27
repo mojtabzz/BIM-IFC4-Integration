@@ -60,7 +60,7 @@ async def _session_flow():
                 "base_run_id": base["run_id"], "polygon_lonlat": plot, "use_as": "footprint",
                 "source": "carto-building", "ref": "overture:test", "message": "Rebuild on the existing outline"}))
             assert own["ok"] and own["massing"]["footprint_m2"] > 3000
-            assert not _data(await s.call_tool("find_site", {"address": "Via Rizzoli 1, Bologna"}))["ok"]
+            assert not _data(await s.call_tool("find_site", {"address": "Via Rizzoli 1, Bologna", "source": "carto"}))["ok"]
 
             ifc = _data(await s.call_tool("export_ifc", {"run_id": base["run_id"]}))
             assert ifc["schema"].startswith("IFC4X3") and ifc["elements"]["IfcColumn"] == 72 + 12   # columns and footing pedestals

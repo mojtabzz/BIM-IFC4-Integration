@@ -44,6 +44,9 @@ export interface Footing {
   concrete: string
   N_design: number
   q_design_kPa: number | null
+  settlement_mm?: number
+  q_char?: number
+  verified?: boolean
   util: number | null
   result: Result
 }
@@ -102,7 +105,7 @@ export interface Reaction {
 export interface Bundle {
   schema: string
   intent: Intent
-  summary: { architecture: StageSummary; structure: StageSummary }
+  summary: { architecture: StageSummary; geotech?: StageSummary; structure: StageSummary }
   counts: Counts
   site: {
     ground_category: string
@@ -114,6 +117,7 @@ export interface Bundle {
     source: SiteSource
     boundary?: Pt[]
     buildable?: Pt[]
+    ground?: { category: string | null; vs_eq: number | null; clause?: string; note?: string } | null
   }
   architecture: {
     frame: Frame
@@ -136,6 +140,7 @@ export interface Bundle {
     storeys: Record<string, { util: number | null; result: Result }>
   }
   reactions: Record<string, Reaction>
+  geotech?: { approach: string; footings: Record<string, { q_char: number; Vk_max: number; settlement_mm: number; ks_kN_m3: number; governing: Record<string, { util: number; combination: string }> }> } | null
   design: {
     beams: Record<string, Record<string, string | number>>
     columns: Record<string, Record<string, string | number>>
@@ -200,7 +205,10 @@ export interface Diff {
 export type Use = 'residential' | 'office' | 'assembly' | 'retail' | 'storage' | 'parking'
 export interface Storey { name: string; height: number; use?: Use }
 export interface Core { id: string; kind: 'stair' | 'lift' | 'shaft'; x: number; y: number; w: number; d: number }
-export interface SiteSource { kind: 'drawn' | 'carto-building' | 'carto-parcel' | 'upload'; ref?: string; fetched?: string }
+export interface SiteSource { kind: 'drawn' | 'osm-building' | 'osm-area' | 'carto-building' | 'carto-parcel' | 'upload'; ref?: string; fetched?: string }
+export type SoilKind = 'fill' | 'granular' | 'cohesive' | 'rock'
+export interface SoilLayer { name: string; thickness: number; kind: SoilKind; gamma?: number; gamma_sat?: number; phi?: number; c?: number; cu?: number | null; E?: number; nu?: number; Vs?: number | null; N60?: number | null; fines?: number | null; Cc?: number; Cr?: number; e0?: number; ocr?: number; cv?: number; psi?: number }
+export interface SoilProfile { groundwater_depth: number; layers: SoilLayer[] }
 export interface ContextBuilding { id: string; footprint: Pt[]; height?: number | null }
 
 export interface Intent {
@@ -215,8 +223,10 @@ export interface Intent {
     rules?: { max_height?: number | null; max_coverage?: number | null; max_far?: number | null }
     context?: ContextBuilding[]
     seismic: { ag_g: number; F0?: number; Tc_star?: number; q: number }
-    ground_category: string
+    ground_category: string            // A–E, or 'auto' from the soil profile
     topography: string
+    soil?: SoilProfile
+    geotech?: { approach: string; settlement_limit?: number }
   }
   architecture: {
     frame: Frame
@@ -241,8 +251,13 @@ export interface Intent {
 
 // CARTO answers relayed by the API (/api/site/*)
 export interface GeocodeHit { address: string; lon: number; lat: number; city?: string | null; country?: string | null; provider?: string | null }
-export interface CartoFeature { id: string; polygon: Pt[]; height?: number | null; floors?: number | null; class?: string | null; name?: string | null; distance_m: number; source: 'overture' | 'parcels' }
-export interface SiteConfig { carto: { configured: boolean; connection: string; buildings_table: string | null; parcels: boolean } }
+export interface SiteFeature { id: string; polygon: Pt[]; height?: number | null; floors?: number | null; class?: string | null; name?: string | null; distance_m: number; area_m2?: number; source: 'osm' | 'osm-area' | 'overture' | 'parcels' }
+export type CartoFeature = SiteFeature
+export type SiteApi = 'osm' | 'carto'
+export interface SiteConfig {
+  osm: { configured: boolean; nominatim: string; overpass: string; contact_set: boolean; attribution: string }
+  carto: { configured: boolean; connection: string; buildings_table: string | null; parcels: boolean }
+}
 
 export interface RunResponse {
   record: RunRecord

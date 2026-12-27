@@ -75,7 +75,7 @@ namespace BuildingAsCode.Revit
                 tg.Assimilate();
             }
             return $"Run {_m.Project.RunId} of {_m.Project.Name}: {_made} elements created.\n\n" + string.Join("\n", _log) +
-                   "\n\nFootings are sized by the user and not verified by the platform.";
+                   "\n\nFootings are sized by the user; see Comments for their verification.";
         }
 
         private void Step(string name, Action<Transaction> body)
@@ -278,7 +278,7 @@ namespace BuildingAsCode.Revit
                 var p = inst.get_Parameter(BuiltInParameter.INSTANCE_ELEVATION_PARAM) ?? inst.LookupParameter("Height Offset From Level")
                         ?? inst.get_Parameter(BuiltInParameter.INSTANCE_FREE_HOST_OFFSET_PARAM);
                 if (p != null && !p.IsReadOnly) p.Set(offset);
-                Tag(inst, f.Id, "sized by the user, not verified", null);
+                Tag(inst, f.Id, f.Verified ? $"verified, {f.Result}, settlement {f.SettlementMm:0} mm" : "sized by the user, not verified", f.Utilisation);
             }
         }
 

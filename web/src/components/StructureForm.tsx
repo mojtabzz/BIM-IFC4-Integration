@@ -75,7 +75,9 @@ export default function StructureForm({ intent: P, onChange, preview }: Props) {
       </div>
 
       <h3>Footings <span className="unit muted">sized by you</span></h3>
-      <p className="muted small">Modelled and exported, not verified here. The Foundations tab lists the actions for your geotechnical engineer; you can resize single footings there.</p>
+      <p className="muted small">{P.site.soil
+        ? 'Verified against the soil profile of the GIS stage (bearing, sliding, eccentricity, settlement). Resize single footings in the Foundations tab.'
+        : 'No soil profile on the site, so they are modelled and exported but not verified. Add a profile in the GIS stage, or send the Foundations table to your geotechnical engineer.'}</p>
       <div className="row2">
         <Num label="B" unit="m" step={0.1} value={F.B} disabled={locked} onChange={(v) => set((d) => { d.structure.footings = { ...F, ...d.structure.footings, B: v } })} />
         <Num label="L" unit="m" step={0.1} value={F.L} disabled={locked} onChange={(v) => set((d) => { d.structure.footings = { ...F, ...d.structure.footings, L: v } })} />

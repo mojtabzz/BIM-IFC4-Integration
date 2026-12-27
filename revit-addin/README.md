@@ -50,6 +50,6 @@ run and the final dialog says what was skipped and why.
 
 ## Notes
 
-- Footings are sized by the user and are not verified by the platform.
+- Footings are sized by the user. With a soil profile on the site, the run verifies them, and Comments carry the result and settlement.
 - Cores are modelled as architectural walls, not shear walls.
 - Units in the import file are metres; the add-in converts to Revit's internal feet.

@@ -161,3 +161,12 @@ figcaption { font-size: 11px; color: var(--ink-3); margin-bottom: 6px; }
 .export-item small { color: var(--ink-3); text-align: right; font-size: 11px; }
 a.export-item:hover { background: var(--accent-soft); }
 .export-item.off { color: var(--ink-3); }
+
+.fail-t { color: var(--fail); font-weight: 600; }
+.site-grid.three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+.soil-table input, .soil-table select { min-width: 0; width: 100%; font-size: 11px; padding: 2px 3px; }
+.soil-table td:first-child input { min-width: 70px; }
+.soil-table th { font-size: 10px; }
+.soil-edit { margin-top: 14px; }
+.soil-edit .soil-table input, .soil-edit .soil-table select { font-size: 12px; }
+.table-scroll { overflow-x: auto; }

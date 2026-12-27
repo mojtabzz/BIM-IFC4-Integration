@@ -109,6 +109,10 @@ namespace BuildingAsCode.Revit
         [JsonPropertyName("t")] public double T { get; set; }
         [JsonPropertyName("top_elevation")] public double TopElevation { get; set; }
         [JsonPropertyName("N_design_kN")] public double? NDesign { get; set; }
+        [JsonPropertyName("settlement_mm")] public double? SettlementMm { get; set; }
+        [JsonPropertyName("result")] public string Result { get; set; } = "";
+        [JsonPropertyName("utilisation")] public double? Utilisation { get; set; }
+        [JsonPropertyName("verified")] public bool Verified { get; set; }
     }
 
     public sealed class BacRoom

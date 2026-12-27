@@ -25,6 +25,7 @@ from aecpipe.flow import design
 
 from .bundle import build
 from .carto import Carto, CartoError
+from .osm import Osm, OsmError
 from .diff import diff
 from .store import RunStore
 from .validate import validate
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = Path(os.environ.get("BAC_EXAMPLES", ROOT / "engine" / "examples"))
 store = RunStore(os.environ.get("BAC_DATA", ROOT / "data"))
 carto = Carto.from_env()
+osm = Osm.from_env()
 _RANK = {"pass": 0, "review": 1, "fail": 2}
 
 server = MCPServer(
@@ -46,7 +48,8 @@ server = MCPServer(
         "get_run, query_checks and get_element, compare with diff_runs, and export with export_ifc. Every run "
         "is stored as a commit that people review in the web app. You cannot sign a run: only a licensed "
         "engineer can, so say what an engineer must review instead of claiming a design is approved. "
-        "Footings are not verified here: their design actions are for the geotechnical engineer."
+        "Footings are sized by you (structure.footings, with per-grid overrides); with a soil profile on the "
+        "site (site.soil) the run verifies them for bearing, sliding, eccentricity and settlement."
     ),
 )
 
@@ -90,7 +93,10 @@ def _summary(record: dict, bundle: dict) -> dict[str, Any]:
                     ("storeys", "height_m", "footprint_m2", "gfa_m2", "coverage", "far", "outside_grid_m2")},
         "footings": {"count": len(fts), "sizes_m": sorted({f"{f['B']:g} x {f['L']:g} x {f['t']:g}" for f in fts}),
                      "max_design_N_kN": max(f["N_design"] for f in fts),
-                     "note": "sized by the user, not verified: actions are in the report for the geotechnical engineer"}
+                     "verified": all(f.get("verified") for f in fts),
+                     "max_settlement_mm": max((f.get("settlement_mm") or 0) for f in fts),
+                     "note": "sized by the user; verified against the soil profile" if all(f.get("verified") for f in fts)
+                     else "sized by the user; no soil profile, so not verified: the actions are for the geotechnical engineer"}
         if fts else None,
         "signed": store.signature(record["id"]) is not None,
         "can_be_signed": counts["fail"] == 0,
@@ -278,20 +284,25 @@ def export_ifc(run_id: str) -> dict[str, Any]:
 
 
 @server.tool()
-def find_site(address: str, country: str = "", radius_m: float = 80.0) -> dict[str, Any]:
-    """Geocode an address with CARTO and list the building footprints (Overture Maps) and, if configured,
-    the parcels around it. Polygons are [lon, lat] rings. Pass one to apply_site."""
+def find_site(address: str, country: str = "", radius_m: float = 80.0, source: str = "osm") -> dict[str, Any]:
+    """Geocode an address and list the building outlines and plots around it. source "osm" (default):
+    OpenStreetMap (Nominatim and Overpass), no key needed; "carto": CARTO (Overture buildings, parcel table).
+    Polygons are [lon, lat] rings. Pass one to apply_site."""
     try:
-        hits = carto.geocode(address, country)
+        api = osm if source == "osm" else carto
+        hits = api.geocode(address, country)
         if not hits:
-            return {"ok": False, "errors": [f"CARTO found no location for {address!r}"]}
+            return {"ok": False, "errors": [f"no location found for {address!r}"]}
         h = hits[0]
-        out = {"ok": True, "location": h, "other_matches": hits[1:4],
-               "buildings": carto.buildings_near(h["lon"], h["lat"], radius_m)[:25]}
-        if carto.status()["parcels"]:
-            out["parcels"] = carto.parcels_near(h["lon"], h["lat"], min(radius_m, 60))[:10]
+        out = {"ok": True, "source": source, "location": h, "other_matches": hits[1:4],
+               "buildings": api.buildings_near(h["lon"], h["lat"], radius_m)[:25]}
+        if source == "osm":
+            out["plots"] = osm.areas_near(h["lon"], h["lat"], min(radius_m, 60))[:10]
+            out["attribution"] = "© OpenStreetMap contributors (ODbL)"
+        elif carto.status()["parcels"]:
+            out["plots"] = carto.parcels_near(h["lon"], h["lat"], min(radius_m, 60))[:10]
         return out
-    except CartoError as exc:
+    except (CartoError, OsmError) as exc:
         return {"ok": False, "errors": [str(exc)]}
 
 
@@ -305,7 +316,7 @@ def apply_site(base_run_id: str, polygon_lonlat: list[list[float]], use_as: str,
     and is centred in the buildable area, aligned with the plot.
     use_as "footprint": the polygon (an existing building outline) becomes the project footprint, with a
     grid fitted to it; the plot is the same outline, without setbacks.
-    source: carto-building, carto-parcel, drawn or upload."""
+    source: osm-building, osm-area, carto-building, carto-parcel, drawn or upload."""
     _, base = _get(base_run_id)
     P = json.loads(json.dumps(base["intent"]))
     if use_as not in ("plot", "footprint") or len(polygon_lonlat) < 3:

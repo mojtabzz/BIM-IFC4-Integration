@@ -4,22 +4,23 @@ An open BIM platform where the brief is the source code, each discipline is a co
 model is a build output, and every change is a run that the engines verify and a licensed
 engineer signs.
 
-The pipeline today: **GIS** (the plot and its rules, from CARTO or drawn) → **Architecture**
-(a browser editor for the massing, storeys, grid and cores) → **Structural** (the frame generated
-from the architecture, analysed and checked to NTC 2018 / Eurocodes) → **exports** to IFC 4.3, BCF,
+The pipeline today: **GIS** (the plot from OpenStreetMap or CARTO, or drawn; the ground and its
+soil profile) → **Architecture** (a browser editor for the massing, storeys, grid and cores) →
+**Structural** (the frame generated from the architecture, analysed and checked to NTC 2018 /
+Eurocodes, with the footings you size verified against the soil) → **exports** to IFC 4.3, BCF,
 Revit, DWG/DXF, PDF, glTF/OBJ/FBX/3DS and schedules. MEP and rendering come later.
 
 > Status: early prototype. Results are for review by the engineers of record and are not a
-> substitute for professional design. The platform does no geotechnical analysis: footings are
-> sized by you and verified by your geotechnical engineer, with the actions the run reports.
+> substitute for professional design.
 
 ## What works today
 
 | Part | What it does |
 | --- | --- |
 | `engine/aecpipe/architecture.py` | Site geometry (WGS84 → site metres), per-edge setbacks, building frame on the plot, grid auto-fit, the grid bays inside any footprint (L, U, T shapes), planning and coordination checks |
-| `engine/aecpipe/flow.py` | Fixed-base design run: 3D RC frame in OpenSeesPy (modal analysis condensed exactly to the floor diaphragms), lateral-force seismic analysis, EC2/EC8 member checks, drift and θ, actions at every column base |
-| `api/` | Runs stored as commits (parent, intent and bundle hashes), diffs, engineer sign-off, CARTO site lookups (`/api/site/*`) and every export (`/api/runs/{id}/export/{fmt}`) |
+| `engine/aecpipe/flow.py` | Design run: 3D RC frame in OpenSeesPy on fixed supports (modal analysis condensed exactly to the floor diaphragms), lateral-force seismic analysis, EC2/EC8 member checks, drift and θ, actions at every column base, then the geotechnical validation |
+| `engine/aecpipe/geotech/` | Ground category from Vs, liquefaction screening, shallow footing verification (EC7 DA1/2/3, NTC 2018, ASD: bearing drained and undrained, sliding, eccentricity, settlement with consolidation, weak layers), angular distortion |
+| `api/` | Runs stored as commits (parent, intent and bundle hashes), diffs, engineer sign-off, site lookups on OpenStreetMap and CARTO (`/api/site/*`) and every export (`/api/runs/{id}/export/{fmt}`) |
 | `api/bac_api/mcp_server.py` | MCP server (`bac-mcp`) for AI agents: find a site, run, change, query, compare and export designs. No signing tool |
 | `web/` | The pipeline as the app: GIS stage, architecture editor with 3D massing, structural stage with 3D model, checks, foundations and report, run history with diffs, sign-off, export menu |
 | `revit-addin/` | Revit add-in (2024–2026) that builds a run as native Revit elements and exports DWG |
@@ -46,9 +47,23 @@ Optional, for more export formats: `apt install assimp-utils` (FBX, 3DS) and
 
 Tests: `pytest engine/tests api/tests`.
 
-## GIS: the plot from CARTO
+## GIS: the plot from OpenStreetMap or CARTO
 
-Set these on the API server (never in the browser):
+**OpenStreetMap** works without an account. The API geocodes the address with
+[Nominatim](https://nominatim.org) and fetches the building outlines and land areas (landuse,
+plots, sites) around it with the [Overpass API](https://overpass-api.de); the site plan uses the
+OpenStreetMap tiles. The API follows the usage policies (a User-Agent with a contact, one Nominatim
+request per second, answers cached); for heavier use, point it at your own instances:
+
+| Variable | Value |
+| --- | --- |
+| `OSM_CONTACT` | an e-mail or URL for the User-Agent (please set it) |
+| `OSM_NOMINATIM_URL` | default `https://nominatim.openstreetmap.org` |
+| `OSM_OVERPASS_URL` | default `https://overpass-api.de/api/interpreter` |
+
+Data © OpenStreetMap contributors, under the Open Database Licence (ODbL).
+
+**CARTO** is optional. Set these on the API server (never in the browser):
 
 | Variable | Value |
 | --- | --- |
@@ -58,12 +73,27 @@ Set these on the API server (never in the browser):
 | `CARTO_BUILDINGS_TABLE` | default `bigquery-public-data.overture_maps.building` (Overture Maps) |
 | `CARTO_PARCELS_TABLE`, `_GEOM`, `_ID` | optional: your own parcel or cadastral table on the same connection |
 
-The GIS stage then geocodes an address (LDS API), lists the building footprints and parcels around
-it (SQL API, named query parameters only), and lets you use one as the **plot** (the building keeps
-its shape and is centred in the buildable area) or as the **footprint** (with a grid fitted to it).
-You can also draw the plot on the CARTO basemap, or upload GeoJSON, KML or DXF. Setbacks are per
-edge; height, coverage and FAR limits become checks. The seismic ground category (A–E) is an input
-from the geotechnical report. Overture building data is © OpenStreetMap contributors and others (ODbL).
+With either source, the GIS stage finds the address, lists the building outlines and plots around
+it, and lets you use one as the **plot** (the building keeps its shape and is centred in the
+buildable area) or as the **footprint** (with a grid fitted to it). You can also draw the plot on
+the map, or upload GeoJSON, KML or DXF. Setbacks are per edge; height, coverage and FAR limits
+become checks. Overture building data is © OpenStreetMap contributors and others (ODbL).
+
+## Ground and geotechnical validation
+
+The GIS stage holds the site's **soil profile** (layers with γ, φ′, c′, cu, E, Vs, N60, and the
+groundwater depth), the **design approach** (NTC 2018, EC7 DA1/DA2/DA3, ASD) and the settlement
+limit. With a profile, every run:
+
+- classifies the ground from Vs,eq (NTC 2018 §3.2.2 / EN 1998-1 §3.1.2), or flags a different
+  category you typed in;
+- screens the site for liquefaction (NTC 2018 §7.11.3.4.2);
+- verifies each footing you sized for bearing (drained, and undrained in clay), sliding,
+  eccentricity, settlement (elastic and consolidation), no uplift under quasi-permanent loads and
+  weaker layers within 2B, and checks the angular distortion between neighbours (1/500).
+
+The Foundations tab shows the result for each footing next to its actions; resize one there and run
+again. Without a soil profile the footings are flagged for the geotechnical engineer, with their actions.
 
 ## Architecture editor
 
@@ -108,7 +138,7 @@ app's history with its parent, change note and an "AI agent" label.
 | Tool | What it does |
 | --- | --- |
 | `list_examples`, `get_example` | sample intents to start from |
-| `find_site` | geocode an address with CARTO; list building footprints and parcels around it |
+| `find_site` | geocode an address with OpenStreetMap (default) or CARTO; list building outlines and plots around it |
 | `apply_site` | set a polygon as the plot (building centred on it) or as the footprint (grid fitted), as a child run |
 | `validate_intent` | check an intent without running the engine |
 | `run_design` | run the engine on a full intent; returns counts, the governing check, issues grouped by rule, massing figures |
@@ -128,28 +158,29 @@ signs, in the web app. Claude Code picks up [`.mcp.json`](.mcp.json); for Claude
 ## Static preview
 
 ```bash
-python preview/make_variants.py            # 216 engine runs, about 8 minutes on 2 cores
+python preview/make_variants.py            # 144 engine runs, about 6 minutes on 2 cores
 cd web && npm run build:preview && cd ..
 python preview/pack.py                     # groups the variants into web/dist-preview/data
 ```
 
-`web/dist-preview` is a static site. Its presets (storeys 3–8, ag 0.05–0.30 g, ground category B/C/D,
-column size) give engine results; the GIS stage and the editor work fully, and other edits show
-what needs the live engine.
+`web/dist-preview` is a static site. Its presets (storeys 3–8, ag 0.05–0.30 g, soil profile: sand
+over clay or soft clay over sand, column size) give engine results; the GIS stage and the editor
+work fully, and other edits show what needs the live engine.
 
 ## How a run flows
 
 1. The **intent** (`bac.intent/2`: site, architecture, structure) is validated.
 2. The **engine** checks the architecture against the plot and its rules, builds the frame on the
-   bays the footprint covers, analyses it on fixed supports and checks every member.
+   bays the footprint covers, analyses it on fixed supports, checks every member, and verifies the
+   site and the footings against the soil profile.
 3. The API stores a **bundle**: the intent, the analysed geometry, every check, the foundation
    actions and the report, with SHA-256 hashes.
 4. The web app shows it; a **diff** against the parent run shows what changed and why.
 5. An engineer **signs**: possible only with no failing checks and a note on every review item. The
    seal is a SHA-256 of the sign-off record, which includes the bundle hash.
 
-The geotechnical modules of the first prototype stay in `engine/aecpipe/geotech` (and the
-`engine/examples/legacy` sample) as a library; the platform does not call them.
+The first prototype's full pipeline (footing design, soil springs, PLAXIS scripts) stays in
+`engine/aecpipe/pipeline.py` with the `engine/examples/legacy` sample.
 
 ## Licence
 

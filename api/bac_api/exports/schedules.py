@@ -51,13 +51,15 @@ def tables(G: RunGeometry) -> dict[str, tuple[list[str], list[list]]]:
     rx = b.get("reactions", {})
     T["Footings"] = (["Id", "Grid", "B (m)", "L (m)", "t (m)", "Depth (m)", "Concrete", "Volume (m³)", "G (kN)", "Q (kN)",
                       "ULS N max (kN)", "Seismic N min (kN)", "Seismic H max (kN)", "Seismic M max (kNm)", "N/area (kPa)",
-                      "Verified by platform"],
+                      "Settlement (mm)", "Result", "Max utilisation", "Verified by platform"],
                      [[f["id"], f["grid"], f["B"], f["L"], f["t"], f["D"], f.get("concrete"), round(f["B"] * f["L"] * f["t"], 3),
                        round(sum(rx.get(f["grid"], {}).get("characteristic", {}).get(c, {}).get("N", 0) for c in ("G1", "G2")), 1),
                        rx.get(f["grid"], {}).get("characteristic", {}).get("Q", {}).get("N"),
                        rx.get(f["grid"], {}).get("uls", {}).get("N_max"), rx.get(f["grid"], {}).get("seismic", {}).get("N_min"),
                        rx.get(f["grid"], {}).get("seismic", {}).get("H_max"), rx.get(f["grid"], {}).get("seismic", {}).get("M_max"),
-                       f.get("q_design_kPa"), "no — geotechnical engineer"] for f in b["model"]["footings"]])
+                       f.get("q_design_kPa"), f.get("settlement_mm"), f.get("result"), f.get("util"),
+                       "yes, against the soil profile" if f.get("verified") else "no: geotechnical engineer"]
+                      for f in b["model"]["footings"]])
     conc: dict[str, dict] = {}
     for e in G.elements:
         if e.kind in STEEL_KG_M3:
@@ -65,6 +67,12 @@ def tables(G: RunGeometry) -> dict[str, tuple[list[str], list[list]]]:
             row = conc.setdefault(e.material, {"volume": 0.0, "steel": 0.0})
             row["volume"] += v
             row["steel"] += v * STEEL_KG_M3[e.kind]
+    soil = (P["site"].get("soil") or {})
+    if soil:
+        T["Soil"] = (["Layer", "Thickness (m)", "Kind", "γ (kN/m³)", "γsat (kN/m³)", "φ' (°)", "c' (kPa)", "cu (kPa)", "E (kPa)",
+                      "Vs (m/s)", "N60"],
+                     [[l.get("name"), l.get("thickness"), l.get("kind"), l.get("gamma"), l.get("gamma_sat"), l.get("phi"), l.get("c"),
+                       l.get("cu"), l.get("E"), l.get("Vs"), l.get("N60")] for l in soil.get("layers", [])])
     T["Concrete"] = (["Grade", "Volume (m³)", "Reinforcement estimate (kg)", "Note"],
                      [[k, round(v["volume"], 2), round(v["steel"]), "rate per element type, for early costing"] for k, v in sorted(conc.items())])
     T["Checks"] = (["Id", "Rule", "Title", "Element", "Measured", "Required", "Result", "Utilisation", "Clause"],

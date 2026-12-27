@@ -115,7 +115,17 @@ def test_ifc_export(first_run):
     assert ver["RunId"] == rid and ver["BundleHash"] == first_run["record"]["bundle_hash"]
 
 
+def test_geotech_validation_of_footings(first_run):
+    b = first_run["bundle"]
+    rules = {c["rule"] for c in b["checks"]}
+    assert {"GEO-BEARING", "GEO-SLIDING", "GEO-SETTLEMENT", "GEO-LIQUEFACTION-SCREEN", "GEO-ANGULAR-DISTORTION"} <= rules
+    assert b["summary"]["geotech"]["fail"] == 0 and b["site"]["ground"]["category"] == "C"
+    assert all(f["verified"] and f["settlement_mm"] > 0 for f in b["model"]["footings"])
+    assert b["counts"]["total"] == sum(v["total"] for v in b["summary"].values())
+
+
 def test_carto_endpoints_need_configuration():
-    assert client.get("/api/site/config").json()["carto"]["configured"] is False
-    r = client.get("/api/site/geocode", params={"address": "Via Rizzoli 1, Bologna"})
+    cfg = client.get("/api/site/config").json()
+    assert cfg["carto"]["configured"] is False and cfg["osm"]["configured"] is True
+    r = client.get("/api/site/geocode", params={"address": "Via Rizzoli 1, Bologna", "source": "carto"})
     assert r.status_code == 503 and "CARTO_API_TOKEN" in r.json()["detail"]["errors"][0]

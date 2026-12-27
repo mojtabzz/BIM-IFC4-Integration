@@ -80,3 +80,28 @@ def test_planning_rules_fail_when_exceeded():
     checks = {c.rule: c for c in arch.architecture_checks(P)}
     assert checks["ARCH-HEIGHT"].result == "fail"
     assert checks["ARCH-SETBACK"].result == "fail"
+
+
+def test_footings_unverified_without_soil_profile():
+    P = copy.deepcopy(EXAMPLE)
+    del P["site"]["soil"]
+    P["site"]["ground_category"] = "C"
+    D = design(P)
+    rules = {c.rule for c in D["checks_geo"]}
+    assert rules == {"FOUND-BY-OTHERS"} and not any(f.get("verified") for f in D["footings"])
+
+
+def test_ground_category_input_is_checked_against_the_soil():
+    P = copy.deepcopy(EXAMPLE)
+    P["site"]["ground_category"] = "B"
+    D = design(P)
+    gc = next(c for c in D["checks_geo"] if c.rule == "GEO-GROUND-CATEGORY")
+    assert gc.result == "review" and "profile gives C" in gc.measured
+    assert D["results"]["site"]["ground_category"] == "B"      # the engineer's input is used, and flagged
+
+
+def test_soft_clay_fails_the_sample_footings():
+    P = copy.deepcopy(EXAMPLE)
+    P["site"]["soil"]["layers"][1].update({"kind": "cohesive", "phi": 22, "c": 2, "cu": 30, "E": 5000, "Cc": 0.35, "e0": 1.1})
+    D = design(P)
+    assert D["results"]["summary"]["geotech"]["fail"] > 0
