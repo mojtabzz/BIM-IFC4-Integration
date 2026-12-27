@@ -13,7 +13,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -121,6 +121,17 @@ def report(rid: str):
         return store.bundle(rid)["report_md"]
     except KeyError:
         _404(rid)
+
+
+@app.get("/api/runs/{rid}/model.ifc")
+def model_ifc(rid: str):
+    """IFC 4.3 model of the run; cached per run and regenerated once the run is signed."""
+    try:
+        path = store.ifc(rid)
+    except KeyError:
+        _404(rid)
+    name = store.record(rid)["project"].replace(" ", "-") or "model"
+    return FileResponse(path, media_type="application/x-step", filename=f"{name}-{rid}.ifc")
 
 
 @app.get("/api/diff")

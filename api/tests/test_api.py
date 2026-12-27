@@ -82,3 +82,26 @@ def test_sign_requires_acknowledged_reviews(first_run):
     sig = r.json()
     assert sig["bundle_hash"] == first_run["record"]["bundle_hash"] and len(sig["seal"]) == 64
     assert client.post(f"/api/runs/{rid}/sign", json=body).status_code == 409
+
+
+def test_ifc_export(first_run):
+    import ifcopenshell
+    import ifcopenshell.util.element as ue
+    import ifcopenshell.validate
+
+    rid = first_run["record"]["id"]
+    r = client.get(f"/api/runs/{rid}/model.ifc")
+    assert r.status_code == 200 and r.content.startswith(b"ISO-10303-21")
+    path = Path(os.environ["BAC_DATA"]) / "check.ifc"
+    path.write_bytes(r.content)
+    f = ifcopenshell.open(str(path))
+    assert f.schema_identifier.startswith("IFC4X3")
+    model = first_run["bundle"]["model"]
+    assert len(f.by_type("IfcColumn")) + len(f.by_type("IfcBeam")) == len(model["members"])
+    assert len(f.by_type("IfcFooting")) == len(model["footings"])
+    log = ifcopenshell.validate.json_logger()
+    ifcopenshell.validate.validate(f, log)
+    assert log.statements == []
+    col = f.by_type("IfcColumn")[0]
+    ver = ue.get_psets(col)["BaC_Verification"]
+    assert ver["RunId"] == rid and ver["BundleHash"] == first_run["record"]["bundle_hash"]

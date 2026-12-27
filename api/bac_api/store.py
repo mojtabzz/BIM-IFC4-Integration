@@ -22,7 +22,7 @@ def _now() -> str:
 class RunStore:
     def __init__(self, root: str | Path):
         self.root = Path(root)
-        for sub in ("runs", "bundles", "signatures"):
+        for sub in ("runs", "bundles", "signatures", "ifc"):
             (self.root / sub).mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
 
@@ -65,6 +65,16 @@ class RunStore:
     def verify(self, rid: str) -> bool:
         """True if the stored bundle still matches the hash recorded at commit time."""
         return sha256(self.bundle(rid)) == self.record(rid)["bundle_hash"]
+
+    def ifc(self, rid: str) -> Path:
+        """Path of the run's IFC file, written on first request (and again after sign-off)."""
+        from .ifc_export import write  # IfcOpenShell is only loaded when a model is asked for
+
+        sig = self.signature(rid)
+        path = self.root / "ifc" / f"{rid}{'-signed' if sig else ''}.ifc"
+        if not path.exists():
+            write(self.bundle(rid), path, self.record(rid), sig)
+        return path
 
     # --------------------------------------------------------------- signatures
     def signature(self, rid: str) -> dict | None:

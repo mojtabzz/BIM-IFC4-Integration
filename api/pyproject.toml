@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Building-as-Code web API: runs the aecpipe engine, stores runs as commits, diffs and signs them"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.10"
-dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "aecpipe"]
+dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "ifcopenshell>=0.8", "mcp>=2", "aecpipe"]
 
 [project.optional-dependencies]
 test = ["pytest", "httpx"]
