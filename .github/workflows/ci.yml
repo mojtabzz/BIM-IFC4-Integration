@@ -31,6 +31,42 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up with start-windows.cmd
+        shell: cmd
+        run: call start-windows.cmd --setup
+      - name: Start the app, run the sample, export IFC
+        shell: pwsh
+        run: |
+          $p = Start-Process .venv\Scripts\python.exe -ArgumentList '-m','uvicorn','bac_api.main:app' -PassThru -RedirectStandardError server.log
+          $up = $false
+          foreach ($i in 1..30) { Start-Sleep 1; try { $home1 = Invoke-WebRequest http://127.0.0.1:8000/ ; $up = $true; break } catch {} }
+          if (-not $up) { Get-Content server.log; exit 1 }
+          if ($home1.Content -notmatch 'id="root"') { throw 'web app not served' }
+          $body = '{"intent":' + (Get-Content engine/examples/riverside.json -Raw -Encoding utf8) + ',"message":"ci","author":"ci"}'
+          $r = Invoke-RestMethod http://127.0.0.1:8000/api/runs -Method Post -ContentType 'application/json; charset=utf-8' -Body $body
+          $r.bundle.counts | ConvertTo-Json
+          if ($r.bundle.counts.fail -ne 0) { throw 'sample run has failures' }
+          $formats = (Invoke-RestMethod http://127.0.0.1:8000/api/exports)
+          $formats | ConvertTo-Json -Depth 5
+          Invoke-WebRequest "http://127.0.0.1:8000/api/runs/$($r.record.id)/export/ifc" -OutFile sample.ifc
+          if ((Get-Item sample.ifc).Length -lt 10000) { throw 'IFC too small' }
+          Stop-Process $p
+      - name: Tests (no cairo or assimp on this machine)
+        run: |
+          .venv\Scripts\python.exe -m pip install -q pytest httpx pypdf
+          .venv\Scripts\python.exe -m pytest -q engine/tests api/tests
+        continue-on-error: true
+
   revit-addin:
     runs-on: windows-latest
     defaults:

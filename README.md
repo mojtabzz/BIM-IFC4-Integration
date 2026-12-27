@@ -28,7 +28,15 @@ Revit, DWG/DXF, PDF, glTF/OBJ/FBX/3DS and schedules. MEP and rendering come late
 
 ## Run it
 
-Python 3.10+ and Node 20+.
+**Windows:** install Python 3.12 and Node.js once, then double-click `start-windows.cmd`. It sets everything
+up and opens the app. The structural solver on Windows needs exactly Python 3.12.
+
+```powershell
+winget install -e --id Python.Python.3.12
+winget install -e --id OpenJS.NodeJS.LTS
+```
+
+**Linux and macOS:** Python 3.10+ and Node 20+.
 
 ```bash
 pip install -e engine -e "api[test]"
